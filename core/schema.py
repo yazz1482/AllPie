@@ -11,13 +11,12 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 17
 SLOT_COUNT = 8
 SLOT_IDS = tuple(str(index) for index in range(1, SLOT_COUNT + 1))
 
-# These are the six original mode contexts included by the Common menu scope.
-# Editor contexts are deliberately separate so Common keeps its established
-# meaning and does not unexpectedly register menus in additional editors.
+# Common menus are deliberately separated into mutually exclusive 3D and 2D
+# context groups. The per-menu ``common_2d`` flag selects exactly one group.
 BUILTIN_KEYMAPS = (
     "Object Mode",
     "Mesh",
@@ -27,9 +26,20 @@ BUILTIN_KEYMAPS = (
     "Weight Paint",
 )
 
+BUILTIN_2D_KEYMAPS = (
+    "UV Editor",
+    "Image",
+    "Node Editor",
+)
+
 # Reserved menu keymap value. A menu assigned to this scope is registered in
-# every built-in AllPie context above, while remaining one JSON menu record.
+# either the 3D group (default) or 2D group, never both.
 COMMON_KEYMAP = "Common"
+
+# Image Editor menus share Blender's Image Generic keymap, but AllPie can
+# restrict a menu to one of the editor's three UI modes. ALL preserves the pre-v17
+# behavior and is also used by the built-in Image Editor mode-switch menu.
+IMAGE_EDITOR_SUBCONTEXTS = ("ALL", "VIEW", "PAINT", "MASK")
 
 # Blender's keymap definitions pair a display name with a space/region scope.
 # The Image Paint keymap is shared by viewport texture painting and the Image
@@ -38,6 +48,10 @@ COMMON_KEYMAP = "Common"
 EDITOR_KEYMAP_SPECS = {
     "uv editor": ("EMPTY", "WINDOW"),
     "image": ("IMAGE_EDITOR", "WINDOW"),
+    # AllPie stores one logical Image Editor parent context. Blender's
+    # Image Generic child keymap is active across View, Paint and Mask modes,
+    # so subcontext routing happens in the AllPie dispatcher.
+    "image generic": ("IMAGE_EDITOR", "WINDOW"),
     "node editor": ("NODE_EDITOR", "WINDOW"),
 }
 
@@ -48,16 +62,51 @@ def keymap_registration_spec(keymap: str) -> Tuple[str, str]:
     return EDITOR_KEYMAP_SPECS.get(value, ("EMPTY", "WINDOW"))
 
 
-def keymap_contexts(keymap: str) -> Tuple[str, ...]:
-    """Expand a menu scope into the actual Blender keymap contexts it targets.
+def keymap_contexts(keymap: str, common_2d: bool = False) -> Tuple[str, ...]:
+    """Expand a menu scope into the exact Blender keymap contexts it targets.
 
-    Ordinary and custom keymap names remain single-context assignments. The
-    reserved Common scope maps only to AllPie's six supported built-in modes.
+    Common menus are mutually exclusive: ``common_2d=True`` selects UV,
+    Image and Node editors; otherwise Common selects the existing six 3D
+    Viewport mode contexts. Ordinary and custom keymaps remain single-context.
     """
     value = str(keymap or "").strip()
     if value.casefold() == COMMON_KEYMAP.casefold():
-        return BUILTIN_KEYMAPS
+        return BUILTIN_2D_KEYMAPS if bool(common_2d) else BUILTIN_KEYMAPS
     return (value,) if value else ()
+
+
+def keymap_conflict_contexts(menu: Mapping[str, Any]) -> Tuple[str, ...]:
+    """Return logical scopes used to detect overlapping menu shortcuts.
+
+    AllPie routes Image Editor View, Paint and Mask independently, so
+    shortcuts may be reused between those subcontexts. Common 2D and Image
+    Editor menus set to ALL overlap every mode. Blender keymaps which are
+    shared between editors are context-filtered at invocation time and pass
+    unmatched events through to the next eligible keymap.
+    """
+    keymap = str(menu.get("keymap", "") or "").strip()
+    common_2d = bool(menu.get("common_2d", False))
+    image_contexts = ("Image:VIEW", "Image:PAINT", "Image:MASK")
+    result = []
+    for context_name in keymap_contexts(keymap, common_2d):
+        folded_context = context_name.casefold()
+        if folded_context == "image":
+            if keymap.casefold() == "image":
+                subcontext = str(menu.get("image_editor_subcontext", "ALL")).upper()
+                if subcontext in {"VIEW", "PAINT", "MASK"}:
+                    result.append(f"Image:{subcontext}")
+                else:
+                    result.extend(image_contexts)
+            else:
+                # Common 2D expands into every Image Editor subcontext.
+                result.extend(image_contexts)
+        elif folded_context == "image generic":
+            # Image Generic is exposed as an internal Blender child keymap.
+            # Custom menus that target it overlap every Image Editor mode.
+            result.extend(image_contexts)
+        else:
+            result.append(context_name)
+    return tuple(dict.fromkeys(result))
 
 SUPPORTED_MODIFIERS = frozenset({"SHIFT", "CTRL", "ALT", "OSKEY", "HYPER"})
 
@@ -131,6 +180,8 @@ class CompiledMenu:
     spaced_slots: Optional[Tuple[Optional[OperatorPreset], ...]]
     spaced_slot_order: Optional[Tuple[int, ...]]
     addon_id: Optional[str] = None
+    common_2d: bool = False
+    image_editor_subcontext: str = "ALL"
 
 
 @dataclass(frozen=True)

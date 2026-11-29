@@ -15,6 +15,7 @@ from .schema import (
     SCHEMA_VERSION,
     SLOT_IDS,
     SUPPORTED_MODIFIERS,
+    keymap_conflict_contexts,
     keymap_contexts,
 )
 
@@ -28,7 +29,8 @@ _TOP_LEVEL_KEYS = {"schema_version", "Menus", "Operators", "ThirdParty", "Prefer
 _MENU_KEYS = {
     # is_brush_menu remains accepted as a legacy key and is dropped during
     # normalization so older user configurations continue to load cleanly.
-    "name", "key", "keymodifiers", "keymap", "enabled", "is_brush_menu",
+    "name", "key", "keymodifiers", "keymap", "common_2d", "image_editor_subcontext",
+    "enabled", "is_brush_menu",
     "slots", "spaced_slots", "spaced_slots_enabled",
 }
 _OPERATOR_KEYS = {"preset_id", "enum_value", "name", "operator_id", "invoke", "properties", "search_name", "description", "contexts", "user_defined"}
@@ -367,6 +369,48 @@ def _validate_menu(
     if not isinstance(keymap, str) or not keymap.strip():
         errors.append(ValidationIssue("error", f"{path}.keymap", "must be a non-empty Blender keymap name"))
 
+    common_2d = raw.get("common_2d", False)
+    if not isinstance(common_2d, bool):
+        errors.append(ValidationIssue("error", f"{path}.common_2d", "must be a boolean"))
+        common_2d = False
+    if isinstance(keymap, str) and keymap.strip().casefold() == "common":
+        normalized["common_2d"] = common_2d
+    else:
+        if common_2d:
+            errors.append(ValidationIssue(
+                "error",
+                f"{path}.common_2d",
+                "can only be enabled for menus using the Common keymap",
+            ))
+        normalized.pop("common_2d", None)
+
+    if isinstance(keymap, str) and keymap.strip().casefold() == "image":
+        image_subcontext = raw.get("image_editor_subcontext", "ALL")
+        if not isinstance(image_subcontext, str):
+            errors.append(ValidationIssue(
+                "error",
+                f"{path}.image_editor_subcontext",
+                "must be one of ALL, VIEW, PAINT or MASK",
+            ))
+            image_subcontext = "ALL"
+        image_subcontext = image_subcontext.strip().upper()
+        if image_subcontext not in {"ALL", "VIEW", "PAINT", "MASK"}:
+            errors.append(ValidationIssue(
+                "error",
+                f"{path}.image_editor_subcontext",
+                "must be one of ALL, VIEW, PAINT or MASK",
+            ))
+            image_subcontext = "ALL"
+        normalized["image_editor_subcontext"] = image_subcontext
+    else:
+        if "image_editor_subcontext" in raw:
+            errors.append(ValidationIssue(
+                "error",
+                f"{path}.image_editor_subcontext",
+                "can only be set for menus using the Image Editor context",
+            ))
+        normalized.pop("image_editor_subcontext", None)
+
     modifiers = raw.get("keymodifiers", [])
     if not isinstance(modifiers, list):
         errors.append(ValidationIssue("error", f"{path}.keymodifiers", "must be an array of modifier names"))
@@ -628,7 +672,7 @@ def validate_config(
         return canonical_id, preset_index.get(canonical_id) if canonical_id else None
 
     for menu_path, menu, owner_addon in all_menus:
-        menu_contexts = keymap_contexts(menu.get("keymap", ""))
+        menu_contexts = keymap_contexts(menu.get("keymap", ""), menu.get("common_2d", False))
         for slot_collection in ("slots", "spaced_slots"):
             slot_map = menu.get(slot_collection, {})
             for slot, action_ref in list(slot_map.items()):
@@ -652,7 +696,7 @@ def validate_config(
         if menu.get("enabled", True) and owner_enabled:
             key = menu.get("key", "")
             modifiers = tuple(sorted(menu.get("keymodifiers", [])))
-            for context_name in menu_contexts:
+            for context_name in keymap_conflict_contexts(menu):
                 signature = (context_name, key, modifiers)
                 previous = keybinds.get(signature)
                 if previous:

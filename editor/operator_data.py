@@ -20,7 +20,7 @@ from ..core.validation import validate_config
 from ..core.brush_assets import normalize_operator_properties, operator_properties_match
 from .operator_properties import strip_default_properties
 
-OPERATOR_DATA_API_VERSION = 22
+OPERATOR_DATA_API_VERSION = 23
 
 _CONTEXT_CATEGORY = {
     "object mode": "OBJECT",
@@ -268,7 +268,7 @@ def _collect_menu_usage_contexts(config: Mapping[str, Any]):
 
     def visit_menu(menu_id: str, menu: Mapping[str, Any], owner_addon: Optional[str]) -> None:
         keymap = str(menu.get("keymap", ""))
-        menu_contexts = keymap_contexts(keymap.strip())
+        menu_contexts = keymap_contexts(keymap.strip(), menu.get("common_2d", False))
         menu_name = str(menu.get("name", menu_id))
         for field, slot_type in (("slots", "Main"), ("spaced_slots", "Spaced")):
             slot_map = menu.get(field, {})

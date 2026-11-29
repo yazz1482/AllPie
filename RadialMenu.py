@@ -60,9 +60,9 @@ _DRAW_SPACE_TYPES = {
 def _is_uv_editor_context(context):
     """Return whether an Image Editor area is currently showing UV editing.
 
-    Blender uses the same IMAGE_EDITOR space for both the Image Editor and UV
-    Editor. ``SpaceImageEditor.show_uvedit`` is the runtime distinction: it is
-    true when UV editing is active, even though ``ui_mode`` can still be VIEW.
+    Blender uses the same IMAGE_EDITOR space class for both the Image Editor
+    and UV Editor. The area subtype identifies UV editing; ``show_uvedit`` is
+    retained as a compatibility fallback for older or unusual contexts.
     """
     area = getattr(context, "area", None)
     if getattr(area, "type", None) != "IMAGE_EDITOR":
@@ -74,9 +74,29 @@ def _is_uv_editor_context(context):
         space = getattr(spaces, "active", None) if spaces is not None else None
 
     try:
-        return bool(getattr(space, "show_uvedit", False))
+        ui_type = str(getattr(area, "ui_type", "") or "").upper()
+        editor_mode = str(getattr(space, "mode", "") or "").upper()
+        show_uv = bool(getattr(space, "show_uvedit", False))
+        return ui_type in {"UV", "UV_EDITOR"} or editor_mode == "UV" or show_uv
     except (AttributeError, ReferenceError, RuntimeError):
         return False
+
+
+def _image_editor_ui_mode(context):
+    """Return the Image Editor's VIEW, PAINT or MASK UI mode."""
+    area = getattr(context, "area", None)
+    space = getattr(context, "space_data", None)
+    if space is None:
+        spaces = getattr(area, "spaces", None)
+        space = getattr(spaces, "active", None) if spaces is not None else None
+    for property_name in ("ui_mode", "mode"):
+        try:
+            value = str(getattr(space, property_name, "") or "").upper()
+        except (AttributeError, ReferenceError, RuntimeError):
+            value = ""
+        if value in {"VIEW", "PAINT", "MASK"}:
+            return value
+    return "VIEW"
 
 
 def _resolve_context_menu_id(menu_id, context):
@@ -88,23 +108,43 @@ def _resolve_context_menu_id(menu_id, context):
     """
     area = getattr(context, "area", None)
     if getattr(area, "type", None) != "IMAGE_EDITOR":
-        return None if menu_id == "IMAGE.MODE" else menu_id
-
-    is_uv_editor = _is_uv_editor_context(context)
-    if menu_id == "IMAGE.MODE":
-        return None if is_uv_editor else menu_id
-
-    source_menu = ConfigRuntime.REGISTRY.get_menu(menu_id)
-    if source_menu is None or str(source_menu.keymap).casefold() != "common":
+        source_menu = ConfigRuntime.REGISTRY.get_menu(menu_id)
+        if menu_id == "IMAGE.MODE":
+            return None
+        if source_menu is not None and str(source_menu.keymap).casefold() in {
+            "image", "uv editor"
+        }:
+            return None
         return menu_id
 
-    if menu_id == "OBJECT.MODE":
+    is_uv_editor = _is_uv_editor_context(context)
+    source_menu = ConfigRuntime.REGISTRY.get_menu(menu_id)
+    if source_menu is None:
+        return menu_id
+
+    keymap_name = str(source_menu.keymap or "").strip().casefold()
+
+    # UV Editor and Image Editor share SpaceImageEditor. Keep their menu
+    # registrations separate even when Blender's active keymaps overlap.
+    if keymap_name == "uv editor":
+        return menu_id if is_uv_editor else None
+    if keymap_name == "image":
         if is_uv_editor:
             return None
-        image_mode = ConfigRuntime.REGISTRY.get_menu("IMAGE.MODE")
-        return "IMAGE.MODE" if image_mode is not None and image_mode.enabled else None
+        requested_mode = str(source_menu.image_editor_subcontext or "ALL").upper()
+        current_mode = _image_editor_ui_mode(context)
+        return menu_id if requested_mode in {"ALL", current_mode} else None
 
-    return menu_id
+    if keymap_name != "common":
+        return menu_id if not is_uv_editor else None
+
+    # Common 2D menus are valid in every Image Editor mode and in the UV
+    # Editor. Common 3D menus must not leak into the Image Editor through
+    # Blender's shared/global Object and Image Paint keymaps.
+    if source_menu.common_2d:
+        return menu_id
+
+    return None
 
 
 def _draw_space_class(area_type):
@@ -864,13 +904,24 @@ class _RadialMenuOperatorMixin:
     """Shared modal implementation for normal and assignment radial menus."""
 
     def invoke(self, context, event):
-        # A shared Image Paint keymap can also be active in the Image Editor.
-        # Resolve Common Mode only for normal invocation; assignment mode must
-        # respect the exact menu the user selected in the context-menu workflow.
+        # Some Blender child keymaps (notably Image Paint) are shared between
+        # editors. If a menu does not belong to the current area/mode, pass the
+        # event through so Blender can try the next eligible keymap (for
+        # example, an Image Editor Paint menu registered on Image Generic).
+        # Assignment mode must respect the exact menu selected by the user.
         if not _is_assignment_mode(self):
+            if ConfigRuntime.is_image_editor_dispatch_id(self.menu_id):
+                resolved_menu_id = ConfigRuntime.resolve_image_editor_dispatch(
+                    self.menu_id,
+                    context,
+                )
+                if resolved_menu_id is None:
+                    return {"CANCELLED", "PASS_THROUGH"}
+                self.menu_id = resolved_menu_id
+
             resolved_menu_id = _resolve_context_menu_id(self.menu_id, context)
             if resolved_menu_id is None:
-                return {"CANCELLED"}
+                return {"CANCELLED", "PASS_THROUGH"}
             self.menu_id = resolved_menu_id
 
         # Initialize cleanup-safe state before creating any Blender resources.

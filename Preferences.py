@@ -183,6 +183,19 @@ class AllPiePreferences(AddonPreferences):
         default="OBJECT_MODE",
         update=menu_editor.mark_editor_dirty,
     )
+    editor_menu_common_2d: BoolProperty(
+        name="2D Views",
+        description="Register this Common menu only in the UV Editor, Image Editor and Node Editor; unchecked menus use the 3D Viewport modes",
+        default=False,
+        update=menu_editor.mark_editor_dirty,
+    )
+    editor_menu_image_subcontext: EnumProperty(
+        name="Subcontext",
+        description="Choose which Image Editor mode can open this menu",
+        items=menu_editor.menu_data.IMAGE_EDITOR_SUBCONTEXT_ITEMS,
+        default="VIEW",
+        update=menu_editor.mark_editor_dirty,
+    )
     editor_menu_enabled: BoolProperty(name="Enabled", default=True, update=menu_editor.mark_editor_dirty)
     editor_menu_shift: BoolProperty(name="Shift", default=False, update=menu_editor.mark_editor_dirty)
     editor_menu_ctrl: BoolProperty(name="Ctrl", default=False, update=menu_editor.mark_editor_dirty)
@@ -313,8 +326,19 @@ def _unregister_legacy_brush_menu_operator():
             pass
 
 
+def _unregister_legacy_operator_menu_slots():
+    """Remove the retired slot-list chooser from sessions upgrading in place."""
+    legacy_class = getattr(bpy.types, "ALLPIE_OT_choose_operator_menu_slots", None)
+    if legacy_class is not None and legacy_class not in classes:
+        try:
+            bpy.utils.unregister_class(legacy_class)
+        except (RuntimeError, ValueError, TypeError):
+            pass
+
+
 def register():
     _unregister_legacy_brush_menu_operator()
+    _unregister_legacy_operator_menu_slots()
     for cls in classes:
         bpy.utils.register_class(cls)
 
@@ -382,6 +406,7 @@ def unregister():
         print(f"[AllPie] Could not clean dynamic operator property groups: {error}")
 
     _unregister_legacy_brush_menu_operator()
+    _unregister_legacy_operator_menu_slots()
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
 

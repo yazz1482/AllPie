@@ -23,7 +23,7 @@ from bpy.props import BoolProperty, IntProperty, StringProperty
 from ..core import runtime as ConfigRuntime
 from . import menu_data, operator_data
 
-OPERATOR_EDITOR_API_VERSION = 42
+OPERATOR_EDITOR_API_VERSION = 45
 
 _OPERATOR_INFO: Dict[str, Dict[str, str]] = {}
 _OPERATOR_CATALOG_GENERATION = 0
@@ -692,6 +692,7 @@ def _add_operator_to_allpie(
     name_override: str = "",
     search_name: str = "",
     additional_context_names: Any = (),
+    common_2d: bool = False,
 ) -> bool:
     """Create/reuse a configured action preset, optionally assigning it to a menu slot."""
     prefs = _preferences_from_context(context)
@@ -709,7 +710,7 @@ def _add_operator_to_allpie(
     if record is None:
         raise RuntimeError("The selected Blender operator is no longer available. Refresh the catalog.")
 
-    merged_context_names = list(menu_data.keymap_contexts(context_name))
+    merged_context_names = list(menu_data.keymap_contexts(context_name, common_2d))
     for value in additional_context_names or ():
         name = str(value or "").strip()
         if name and name.casefold() not in {item.casefold() for item in merged_context_names}:
@@ -986,10 +987,11 @@ def _context_name_from_button(context: Any) -> str:
                 space = area.spaces.active
             except Exception:
                 space = None
-        # Blender 5.x exposes the UV/Image Editor mode as SpaceImageEditor.mode.
-        # ui_mode is a separate VIEW/PAINT/MASK setting and therefore cannot be
-        # used to identify UV editing reliably.
-        editor_mode = str(getattr(space, "mode", "") or "").upper()
+        # UV editing is a separate editor subtype; ui_mode identifies only
+        # the Image Editor's VIEW / PAINT / MASK presentation state.
+        editor_mode = str(
+            getattr(space, "mode", "") or getattr(space, "ui_mode", "") or ""
+        ).upper()
         show_uv = bool(getattr(space, "show_uvedit", False))
         ui_type = str(getattr(area, "ui_type", "") or "").upper()
         if editor_mode == "UV" or show_uv or ui_type in {"UV", "UV_EDITOR"}:
@@ -1019,6 +1021,33 @@ def _context_name_from_button(context: Any) -> str:
     # Unknown/less common editors do not receive a guessed tag. An untagged
     # preset remains available in every menu and can still be found unfiltered.
     return ""
+
+
+def _image_editor_subcontext_from_button(context: Any) -> str:
+    """Return the Image Editor UI mode for a captured operator button."""
+    area = getattr(context, "area", None)
+    if str(getattr(area, "type", "") or "").upper() != "IMAGE_EDITOR":
+        return ""
+
+    ui_type = str(getattr(area, "ui_type", "") or "").upper()
+    space = getattr(context, "space_data", None)
+    if space is None:
+        try:
+            space = area.spaces.active
+        except Exception:
+            space = None
+
+    editor_mode = str(
+        getattr(space, "ui_mode", "") or getattr(space, "mode", "") or ""
+    ).upper()
+    show_uv = bool(getattr(space, "show_uvedit", False))
+    if ui_type in {"UV", "UV_EDITOR"} or editor_mode == "UV" or show_uv:
+        return ""
+
+    ui_mode = str(
+        getattr(space, "ui_mode", "") or getattr(space, "mode", "") or "VIEW"
+    ).upper()
+    return ui_mode if ui_mode in {"VIEW", "PAINT", "MASK"} else "VIEW"
 
 
 def _button_operator_id(button_operator: Any) -> str:
@@ -1089,8 +1118,13 @@ def draw_button_context_menu(self: Any, context: Any) -> None:
     # less-frequent Configure and Clear actions without a permanent gear.
     slot_target = _allpie_slot_target_from_button(context)
     if slot_target:
+        # Empty slots have no Configure or Clear actions to expose. Return
+        # before adding a separator so Blender's shared RMB menu stays clean.
+        if not slot_target["has_action"]:
+            return
+
         layout.separator()
-        if slot_target["has_action"] and slot_target["can_configure"]:
+        if slot_target["can_configure"]:
             configure = layout.operator(
                 "allpie.setup_blender_operator",
                 text="Configure AllPie Action",
@@ -1142,6 +1176,7 @@ def draw_button_context_menu(self: Any, context: Any) -> None:
         return
 
     context_name = _context_name_from_button(context)
+    image_editor_subcontext = _image_editor_subcontext_from_button(context)
     layout.separator()
 
     add_to_menu = layout.operator(
@@ -1152,6 +1187,7 @@ def draw_button_context_menu(self: Any, context: Any) -> None:
     add_to_menu.operator_id = captured["operator_id"]
     add_to_menu.operator_label = str(captured.get("name", "") or "")[:64]
     add_to_menu.context_name = context_name
+    add_to_menu.image_editor_subcontext = image_editor_subcontext
     add_to_menu.button_properties_json = json.dumps(
         captured.get("properties", {}), sort_keys=True, separators=(",", ":")
     )
@@ -1235,6 +1271,7 @@ class ALLPIE_OT_add_operator_to_menu(Operator):
     operator_id: StringProperty(options={"HIDDEN"})
     operator_label: StringProperty(options={"HIDDEN"})
     context_name: StringProperty(options={"HIDDEN"})
+    image_editor_subcontext: StringProperty(options={"HIDDEN"})
     button_properties_json: StringProperty(options={"HIDDEN"})
     button_unsupported_properties_json: StringProperty(options={"HIDDEN"})
     available_menus_json: StringProperty(options={"HIDDEN"})
@@ -1246,7 +1283,11 @@ class ALLPIE_OT_add_operator_to_menu(Operator):
             return {"CANCELLED"}
         try:
             config = ConfigRuntime.get_config_copy()
-            records = menu_data.iter_enabled_menus_for_context(config, self.context_name)
+            records = menu_data.iter_enabled_menus_for_context(
+                config,
+                self.context_name,
+                image_editor_subcontext=self.image_editor_subcontext,
+            )
             self.available_menus_json = json.dumps(
                 [
                     {
@@ -1287,7 +1328,10 @@ class ALLPIE_OT_add_operator_to_menu(Operator):
             choose.menu_id = str(record.get("menu_id", ""))
             choose.operator_id = self.operator_id
             choose.operator_label = self.operator_label
-            choose.context_name = str(record.get("keymap", ""))
+            # Keep the concrete editor/mode where the operator was captured.
+            # A Common menu may represent either the 2D or 3D group, so its
+            # stored keymap label is not a useful operator-preset context tag.
+            choose.context_name = self.context_name
             choose.button_properties_json = self.button_properties_json
             choose.button_unsupported_properties_json = self.button_unsupported_properties_json
             owner = str(record.get("owner_addon", "") or "")
@@ -1435,101 +1479,6 @@ class ALLPIE_OT_begin_radial_assignment(Operator):
         return {"CANCELLED"}
 
 
-class ALLPIE_OT_choose_operator_menu_slots(Operator):
-    """Show Main and Spaced Slots for a chosen menu."""
-
-    bl_idname = "allpie.choose_operator_menu_slots"
-    bl_label = "Choose AllPie Slot"
-    bl_options = {"INTERNAL"}
-
-    menu_id: StringProperty(options={"HIDDEN"})
-    operator_id: StringProperty(options={"HIDDEN"})
-    operator_label: StringProperty(options={"HIDDEN"})
-    context_name: StringProperty(options={"HIDDEN"})
-    button_properties_json: StringProperty(options={"HIDDEN"})
-    button_unsupported_properties_json: StringProperty(options={"HIDDEN"})
-
-    def invoke(self, context, event):
-        prefs = _preferences_from_context(context)
-        if prefs is not None and prefs.editor_dirty:
-            self.report({"WARNING"}, "Apply or discard the current menu changes before assigning an operator")
-            return {"CANCELLED"}
-        try:
-            config = ConfigRuntime.get_config_copy()
-            menu = menu_data.get_menu(config, self.menu_id)
-            if not menu.get("enabled", True):
-                self.report({"ERROR"}, "The selected AllPie menu is disabled")
-                return {"CANCELLED"}
-        except Exception as error:
-            self.report({"ERROR"}, f"The selected AllPie menu is no longer available: {error}")
-            return {"CANCELLED"}
-        return context.window_manager.invoke_popup(self, width=430)
-
-    def _slot_label(self, config, menu, slot_number: int, spaced: bool) -> str:
-        slot_field = "spaced_slots" if spaced else "slots"
-        reference = menu.get(slot_field, {}).get(str(slot_number), "")
-        if not reference:
-            return "(Empty)"
-        try:
-            action = operator_data.get_operator(config, reference)
-            return str(action.get("name") or reference)
-        except Exception:
-            return str(reference)
-
-    def _draw_slots(self, layout, config, menu, spaced: bool) -> None:
-        columns = layout.row(align=True)
-        left = columns.column(align=True)
-        right = columns.column(align=True)
-        for index, slot_number in enumerate(range(1, 9)):
-            column = left if index < 4 else right
-            label = self._slot_label(config, menu, slot_number, spaced)
-            button = column.operator(
-                "allpie.assign_captured_operator_slot",
-                text=f"Slot {slot_number}: {label}",
-                icon="DOT" if label == "(Empty)" else "FILE_TICK",
-                emboss=True,
-            )
-            button.menu_id = self.menu_id
-            button.slot_number = slot_number
-            button.spaced = spaced
-            button.operator_id = self.operator_id
-            button.operator_label = self.operator_label
-            button.context_name = self.context_name
-            button.button_properties_json = self.button_properties_json
-            button.button_unsupported_properties_json = self.button_unsupported_properties_json
-
-    def draw(self, context):
-        layout = self.layout
-        try:
-            config = ConfigRuntime.get_config_copy()
-            menu = menu_data.get_menu(config, self.menu_id)
-        except Exception:
-            layout.label(text="The selected menu is no longer available.", icon="ERROR")
-            return
-
-        layout.label(text=f"{menu.get('name', self.menu_id)} — Choose Slot", icon="MENU_PANEL")
-        layout.label(text=f"Main Slots · {menu.get('keymap', 'Unknown Context')}", icon="GRID")
-        self._draw_slots(layout, config, menu, False)
-        layout.separator()
-
-        spaced_enabled = menu_data.spaced_slots_enabled(menu)
-        spaced_box = layout.box()
-        spaced_box.enabled = spaced_enabled
-        spaced_box.label(
-            text="Spaced Slots" if spaced_enabled else "Spaced Slots (disabled)",
-            icon="GRID" if spaced_enabled else "RADIOBUT_OFF",
-        )
-        if spaced_enabled:
-            self._draw_slots(spaced_box, config, menu, True)
-        else:
-            disabled_row = spaced_box.row()
-            disabled_row.enabled = False
-            disabled_row.label(text="Enable Spaced Slots in the menu's Preferences to use these slots.", icon="INFO")
-
-    def execute(self, context):
-        return {"CANCELLED"}
-
-
 class ALLPIE_OT_assign_captured_operator_slot(Operator):
     """Confirm replacement if needed, then open the operator setup dialog."""
 
@@ -1554,15 +1503,15 @@ class ALLPIE_OT_assign_captured_operator_slot(Operator):
             self.report({"WARNING"}, "Apply or discard the current menu changes before assigning an operator")
             return {"CANCELLED"}
 
-        # First invocation originates inside Choose Slot. Finish that popup
-        # before opening the replace confirmation or Configure dialog.
+        # The first invocation is triggered by the radial-assignment timer.
+        # Defer once more so this operator can return before opening the
+        # replacement confirmation or Configure dialog.
         if not self.deferred_step:
             try:
                 config = ConfigRuntime.get_config_copy()
                 menu = menu_data.get_menu(config, self.menu_id)
                 if not menu.get("enabled", True):
                     raise ValueError("The selected AllPie menu is disabled")
-                slot_field = "spaced_slots" if self.spaced else "slots"
                 if self.spaced and not menu_data.spaced_slots_enabled(menu):
                     raise ValueError("Spaced Slots are disabled for this menu")
                 if not 1 <= int(self.slot_number) <= 8:
@@ -1592,8 +1541,9 @@ class ALLPIE_OT_assign_captured_operator_slot(Operator):
                 return {"CANCELLED"}
             return {"FINISHED"}
 
-        # The deferred invocation now runs after Choose Slot has closed. It can
-        # safely ask for replacement or continue directly to operator setup.
+        # The deferred invocation now runs after the first invocation has
+        # returned. It can safely ask for replacement or continue directly
+        # to operator setup.
         try:
             config = ConfigRuntime.get_config_copy()
             menu = menu_data.get_menu(config, self.menu_id)
@@ -2413,7 +2363,6 @@ CLASSES = (
     ALLPIE_OT_add_operator_to_menu,
     ALLPIE_OT_choose_operator_menu,
     ALLPIE_OT_begin_radial_assignment,
-    ALLPIE_OT_choose_operator_menu_slots,
     ALLPIE_OT_assign_captured_operator_slot,
     ALLPIE_OT_select_blender_operator,
     ALLPIE_OT_search_blender_operator,

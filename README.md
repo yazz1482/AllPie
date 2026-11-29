@@ -1,9 +1,48 @@
-# AllPie 1.6.27 — Simplified Right-Click Capture
+# AllPie 1.6.32 — Context and Workflow Documentation
 
-- Remove the standalone **Add to AllPie Operator** command from Blender's shared UI button context menu.
-- Keep **Add to AllPie Menu** as the single right-click operator/brush capture workflow; captured actions proceed directly to radial slot assignment.
-- Preserve slot-level **Configure AllPie Action**, preset editing from search results, and the reusable operator-preset system.
-- Keep the radial assignment flow, preset cleanup safeguards, schema v15, and existing menu assignments unchanged.
+- Refresh the README to match the current Preferences navigation and menu editor.
+- Document the separate UV Editor context and the Image Editor's View, Paint, Mask and All Modes subcontexts.
+- Explain the mutually exclusive Common 2D and Common 3D registration groups.
+- Replace retired Operators-page and Custom Presets instructions with the current unified slot picker, preset controls and right-click radial assignment workflow.
+- Clarify that AllPie menu contexts determine shortcut availability; Blender operators determine whether an individual action can execute in the current Blender context.
+- Documentation and add-on version metadata only. No runtime code, menu assignments or configuration schema changes.
+
+# AllPie 1.6.31 — Image Editor Subcontexts
+
+- Add an **Image Editor** menu subcontext enum: **View**, **Paint**, **Mask**, and **All Modes**.
+- Keep Image Editor as one parent context while allowing menus to target one UI mode independently.
+- Register Image Editor shortcuts through Blender's Image Generic child keymap, which is scoped to the Image Editor and remains available across View, Paint and Mask.
+- Route each physical Image Editor shortcut to the menu assigned to the active subcontext; menus in View, Paint and Mask can reuse the same shortcut without duplicate Blender keymap items.
+- Pass through context-mismatched keymap invocations so Blender can continue to another eligible editor/mode keymap; this preserves separation when Blender shares a child keymap such as Image Paint between 3D Texture Paint and Image Editor Paint.
+- Keep the Image Editor mode-switching operator out of the UV Editor; it is available only in the ordinary Image Editor.
+- Preserve the built-in **Image Editor Mode** menu in all three modes so users can always switch between View, Paint and Mask.
+- Keep disabled subcontext menus represented by inactive keymap entries and route only to enabled menus.
+- Migrate existing schema-v16 Image Editor menus to **All Modes**, preserving their previous availability.
+- Keep UV Editor separate from Image Editor subcontexts and preserve Common 2D / Common 3D registration behavior.
+
+# AllPie 1.6.30 — Separate 2D and 3D Common Menus
+
+- Add a **2D Views** checkbox to Common menus. Checked menus register only in the UV Editor, Image Editor and Node Editor; unchecked menus retain the original six 3D Viewport contexts.
+- Keep 2D and 3D Common menus mutually exclusive, with one menu assigned to one group at a time.
+- Migrate existing schema-v15 Common menus to 3D Common by default and preserve their current key registrations.
+- Display **Common 2D** or **Common 3D** in the menu list so the selected registration group is visible.
+- Keep right-click captures tagged to the concrete editor/mode where the button was clicked, and tag slot-created presets against the selected Common group.
+- Add Node Editor to the 2D Common group.
+
+# AllPie 1.6.29 — Menu Category Cleanup
+
+- Remove **Other** and **Third Party** from the Menu Configuration category selector.
+- Derive menu browser categories from the registered Blender keymap context, regardless of whether a menu is local or contributed by another addon.
+- Keep third-party menus visible in **All** and in the matching context category when their keymap is recognized.
+- Keep custom or unrecognized keymap contexts visible in **All** without a separate **Other** category.
+- Migrate saved **Other** and **Third Party** browser selections to **All**; retain third-party ownership and custom-keymap data.
+- Preserve menu IDs, keymap registrations, configuration schema, radial behavior, and existing assignments.
+
+# AllPie 1.6.28 — Right-Click and Menu Editor Cleanup
+
+- Remove the retired slot-list chooser and clean up its registered Blender operator when upgrading in place.
+- Keep empty-slot right-click menus free of unused separators.
+- Preserve the simplified right-click capture workflow, radial assignment mode, preset cleanup safeguards, schema v15, and existing menu assignments.
 
 # AllPie 1.6.26 — Radial Assignment State Isolation Fix
 
@@ -279,15 +318,37 @@ Press an AllPie hotkey and move the mouse in the direction of the desired slot. 
 
 AllPie also supports quick **marking-style gestures**. Before the full pie is opened, the mouse movement is shown as a short gesture line with markers at the center and endpoint. This allows frequently used operations to be selected through spatial movement rather than visually searching the menu every time.
 
-### Editor Contexts
+### Editor and Mode Contexts
 
-Menus can be assigned to the existing 3D View mode contexts or to additional editor contexts:
+A menu's **AllPie context** determines where its shortcut can open the radial menu. It is separate from the Blender context requirements of the operator assigned to an individual slot. AllPie does not duplicate Blender's operator-poll rules: Blender decides whether the selected operator can execute in the current context.
 
-- **UV Editor** — Blender's UV editing keymap context.
-- **Image Editor** — Blender's Image Editor keymap context.
-- **Node Editor** — shared by the Shader Editor, Geometry Nodes, Compositor and Texture Node editors.
+AllPie supports these 3D Viewport mode contexts:
 
-The editor contexts use the same radial interaction and slot system as the 3D View. The `Common` scope retains its original meaning and continues to target only AllPie's six existing mode contexts.
+- **Object Mode**
+- **Mesh** — Mesh Edit Mode
+- **Sculpt**
+- **Texture Paint**
+- **Vertex Paint**
+- **Weight Paint**
+
+It also supports these editor contexts:
+
+- **UV Editor** — a distinct AllPie context for Blender's UV editing workspace. It remains available independently of Object Mode or Edit Mode; individual operators determine whether they can run.
+- **Image Editor** — one parent context with a selectable subcontext: **View**, **Paint**, **Mask**, or **All Modes**. A menu set to one mode opens only in that mode. **All Modes** makes it available in View, Paint and Mask. New Image Editor menus default to View; menus migrated from older configurations use All Modes to preserve their previous availability. Menus in different specific subcontexts can reuse the same shortcut; an All Modes menu overlaps those subcontexts and is checked by shortcut validation.
+- **Node Editor** — one shared context for the Shader Editor, Geometry Nodes, Compositor and Texture Node editors. These editor types do not currently have separate AllPie subcontexts.
+
+Blender uses the same underlying Image Editor space for UV editing and ordinary image viewing. AllPie resolves **UV Editor** separately from the Image Editor's View/Paint/Mask subcontexts, so the Image Editor mode-switching menu does not appear in UV editing.
+
+The editor contexts use the same radial interaction, Main Slots and optional Spaced Slots as 3D Viewport menus.
+
+### Common Menus: 2D and 3D
+
+**Common** keeps one menu definition, one menu ID, one shortcut and one set of slots. The **2D Views** checkbox selects which registration group that menu uses:
+
+- **Unchecked — Common 3D:** Object Mode, Mesh, Sculpt, Texture Paint, Vertex Paint and Weight Paint.
+- **Checked — Common 2D:** UV Editor, Image Editor and Node Editor.
+
+The groups are mutually exclusive. One Common menu registers in either the 3D group or the 2D group, never both. Common 2D is available throughout the Image Editor's View, Paint and Mask subcontexts. Because it spans all three modes, shortcut validation checks it for overlaps with mode-specific Image Editor menus. Common menus appear once in the menu list and are identified as **Common 2D** or **Common 3D**.
 ### Spaced Menus
 Some pies have a secondary **spaced menu**. While a pie is active, pressing `Space` switches between the normal menu and its secondary menu.
 
@@ -315,16 +376,19 @@ The addon preferences provide controls for the radial menu itself, including:
 This allows the visual behaviour of the pies to be adjusted without changing the menu implementation.
 
 ## Workflows
-AllPie currently provides mode-specific workflows for:
+
+The bundled workflow set is currently focused on the 3D Viewport:
 
 - Object Mode
-- Edit Mode
+- Mesh Edit Mode
 - Sculpt Mode
 - Texture Paint
 - Vertex Paint
 - Weight Paint
 
-All six built-in contexts share one **Mode**, **View** and **Shading** menu each. These are stored once as Common Menus and registered in Object Mode, Mesh Edit Mode, Sculpt Mode, Image Paint, Vertex Paint and Weight Paint. Object, Edit and Sculpt Mode retain their additional workflow-specific menus.
+The shared **Mode**, **View** and **Shading** menus are stored once as Common 3D menus and registered across the six 3D Viewport mode contexts. Object, Mesh Edit and Sculpt retain their additional workflow-specific menus.
+
+UV Editor, Image Editor and Node Editor are supported menu contexts and use the same radial engine. They can be configured independently in the Menus editor. The bundled Image Editor **Mode** menu lets users switch between View, Paint and Mask; it is separate from the Common 3D Mode menu.
 
 ## Object Mode
 Object Mode currently includes pies for:
@@ -550,38 +614,60 @@ See the repository for the complete license text.
 ## Author
 Created by **YAZZ**.
 
-## Editing Menus
+## Editing Menus and Shortcuts
 
-AllPie menu shortcuts are managed in the **Menus** page of Add-on Preferences. This is the single AllPie-specific place to edit a menu's shortcut, keymap context, and enabled state. Use the shortcut button to open Blender's event-capture field, or the X button to remove the assignment. Apply the menu draft to rebuild its Blender keymap entry. The General page does not provide a second keybinding editor.
+AllPie Preferences has three pages:
 
-To assign an action, click any slot in the Menus editor. AllPie opens the unified searchable picker containing saved presets and registered Blender operators. Results use a human-readable name; hover a result to read its description. Select a result to open **Configure Operator Preset**. Confirm saves or reuses the preset and assigns it to that slot. Right-click an assigned slot to configure its action or clear the assignment;. The Preferences editor presents Normal Slots and Spaced Slots as two side-by-side vertical button lists, with each slot identified by its position in the list. These picker labels and descriptions do not change the labels used by the radial menus. The selected menu's category/context is shown read-only in the details pane; Common keeps one menu definition and registers its shortcut in all six built-in AllPie mode contexts. Operators can still be mode-specific, so an action may not be available in every mode.
+- **General** — radial timing and appearance settings.
+- **Menus** — create, browse and edit radial menus, shortcuts and slot assignments.
+- **Configuration** — import, export and restore the full AllPie configuration.
 
-To add an operator directly from Blender, right-click an operator button and choose **Add to AllPie Menu**. Select an enabled menu for the current Blender context, then choose a destination in its radial layout. Main Slots and enabled Spaced Slots are available. If the target slot is occupied, AllPie asks before replacing it. The operator configuration dialog uses Blender's original operator label as an editable preset-name suggestion. Cancelling that dialog leaves the operator library and menu slot unchanged.
+There is no separate Operators preferences page. Operator search, preset configuration and preset cleanup are part of the Menus workflow.
 
-### Menu editor categories
+### Create and configure a menu
 
-The Preferences → Menus editor groups menu definitions by their Blender keymap
-context: Object, Mesh, Sculpt, Texture Paint, Vertex Paint and Weight Paint.
-**Common Menus** is a separate category for menus registered in all six built-in
-contexts at once. Each Common menu appears only once in the list and keeps one
-menu ID, shortcut and set of slots. Third-party addon menus and menus with other
-keymap contexts retain their own categories. Choose **All** to browse every menu
-at once.
+Open **Preferences → AllPie → Menus** and use **+** to create a menu. Enter its name and choose its context. The menu ID is generated from the name and remains stable if the menu is renamed. A new menu starts disabled, with eight empty Main Slots and a default shortcut value; assign its actual shortcut in the menu editor.
 
-### Context-scoped menu action search
+For a **Common** menu, use the **2D Views** checkbox in Menu Settings to choose Common 2D or Common 3D. For an **Image Editor** menu, use the **Subcontext** enum to select **View**, **Paint**, **Mask** or **All Modes**. These controls do not turn UV Editor into an Image Editor subcontext; UV Editor remains its own context.
 
-The Menus editor filters the action search popup to presets already referenced
-by menus in the selected menu's Blender keymap context. For example, a menu
-registered in `Sculpt` searches actions used by Sculpt menus, while an `Object
-Mode` menu searches actions used by Object Mode menus. A Common menu searches
-the union of presets used or catalogued in all six supported contexts. Presets
-used in more than one keymap context remain available in each relevant context.
-Both normal and spaced slot assignments contribute to action availability.
+Use the shortcut button to open Blender's native event-capture field, including modifier keys. The X button clears the shortcut. Menu changes are held in an editor draft until **Apply** is pressed; use **Discard** to abandon unapplied edits. Applying a menu rebuilds its Blender keymap registration.
+
+### Assign actions to slots
+
+The menu editor presents **Normal Slots** and **Spaced Slots** as two side-by-side lists of eight positions. Enable Spaced Slots with the control beside its heading. During radial-menu use, press `Space` to switch between the normal and spaced layouts.
+
+Click a slot's **+** control to open the unified searchable picker. It contains saved AllPie operator presets and currently registered Blender operators. Search by operator name or identifier. Selecting a result opens **Configure Operator Preset**, where its name and supported RNA properties can be reviewed. Confirm to save or reuse the preset and assign it to the selected slot. A saved preset can be reused by multiple menu slots.
+
+The picker’s optional **Filter by Context** menu narrows saved presets using their context tags. Multiple selected filters use OR matching. These filters are discovery aids only: they do not restrict where a preset can execute, and live Blender operator results remain searchable while filters are active. Clear the filters to show all saved presets again.
+
+Right-click an assigned slot to configure its action or clear the assignment. The menu's context is displayed in the menu list; the right-hand settings show the extra controls that apply to the selected context, such as **2D Views** for Common or **Subcontext** for Image Editor.
+
+### Menu browser categories
+
+The Category selector groups menus by their registered context:
+
+- **All**
+- **Common Menus** — includes both Common 2D and Common 3D menus.
+- **Object**, **Mesh**, **Sculpt**, **Texture Paint**, **Vertex Paint** and **Weight Paint**
+- **UV Editor**, **Image Editor** and **Node Editor**
+
+Each menu appears once. Its context label is shown in the menu list: Common menus are labelled **Common 2D** or **Common 3D**, and Image Editor menus show their selected subcontext. Third-party menus are grouped by their registered Blender keymap context just like local menus; there are no separate **Third Party** or **Other** browser categories. Custom or unrecognized keymap contexts remain available under **All**.
+
+### Add an operator from Blender's interface
+
+Right-click a Blender operator button or menu item and choose **Add to AllPie Menu**. The chooser lists enabled AllPie menus compatible with the current editor or mode. Select a menu to open its actual radial layout in assignment mode. Existing actions are displayed but are not executed. Click a destination slot; use `Space` to switch between Main Slots and enabled Spaced Slots. If the destination is occupied, AllPie asks before replacing it. Press `Esc` or right-click to cancel the assignment interaction.
+
+After choosing a slot, **Configure Operator Preset** opens with Blender's operator label as the suggested preset name and the supported button properties captured for review. Confirm to create or reuse the preset and assign it. Cancelling the configuration does not change the slot assignment.
+
+### Preset maintenance
+
+Use **Clean Unused Presets** in the Menus page to find and remove eligible presets that are not referenced by menu slots. Bundled and third-party-owned presets are protected. Saved local presets can also be configured or deleted from their entries in the unified operator picker when the corresponding controls are available.
+
 ### Action names and descriptions
 
 Each operator preset can define two optional editor-only fields:
 
-- `search_name`: a human-readable label used by the configuration editor.
+- `search_name`: a human-readable label used by the configuration editor and search.
 - `description`: an explanation shown when hovering an action in the searchable picker.
 
 The existing `name` field remains the radial-menu label, so improving editor terminology does not change the appearance or behavior of existing pies. Older configurations without these fields remain valid; AllPie falls back to the preset name and, when available, the Blender operator's RNA description.
@@ -613,34 +699,6 @@ The deprecated Blender keybind collection is retained only for one-time
 migration from older AllPie versions; runtime keymaps are built directly from
 the JSON menu definitions.
 
-
-## Operator Library
-
-The **Operators** page is the Operator Library manager. **Add Operator** opens
-the same search popup used by the **+** button beside every menu slot. Search
-saved AllPie presets and registered Blender operators in one place. Selecting
-a result opens the RNA-driven configuration dialog; confirm to save or reuse
-the preset and, when opened from a menu slot, assign it directly to that slot.
-
-Use the **+** button beside the search field to add optional context filters.
-Filters narrow saved presets by their context tags or menu usage; they do not
-restrict assignment, and registered Blender operators remain visible so new
-presets can still be created. Filters are cleared whenever the picker is opened
-again, so they cannot silently carry over to another menu. With no filters
-selected, all saved presets and registered Blender operators are searchable.
-
-Right-click an operator button or menu item in Blender and choose **Add to
-Operator Library** to capture its supported non-default properties. AllPie
-automatically tags the preset with the editor/mode where it was captured when
-that context can be identified. Library-created presets are untagged by
-default, meaning they are available in every menu context. Context tags are
-organizing metadata only, not execution restrictions.
-
-Configured operators are stored as reusable presets. Multiple menu slots can
-reference one preset. The **Custom Presets** list lets users edit or delete
-custom presets; deleting a preset clears its references from normal and
-spaced slots. Bundled defaults and third-party-owned presets are protected
-from direct deletion.
 
 ## Importing and Exporting Menus
 

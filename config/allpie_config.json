@@ -1,5 +1,5 @@
 {
-    "schema_version": 15,
+    "schema_version": 17,
     "Menus": {
         "OBJECT.ADD": {
             "name": "Add Object",
@@ -119,7 +119,8 @@
                 "8": "op_0346e0713b375b94a6fb90a93faed3c6"
             },
             "spaced_slots": {},
-            "spaced_slots_enabled": false
+            "spaced_slots_enabled": false,
+            "common_2d": false
         },
         "OBJECT.VIEW": {
             "name": "View",
@@ -140,7 +141,8 @@
                 "5": "op_37dc8559c9a15a5fbe0373a15fba6e53"
             },
             "spaced_slots": {},
-            "spaced_slots_enabled": false
+            "spaced_slots_enabled": false,
+            "common_2d": false
         },
         "OBJECT.MODE": {
             "name": "Mode",
@@ -159,7 +161,8 @@
                 "8": "op_25f0690456ac54b5ac67ac17e366d018"
             },
             "spaced_slots": {},
-            "spaced_slots_enabled": false
+            "spaced_slots_enabled": false,
+            "common_2d": false
         },
         "OBJECT.SUBD": {
             "name": "Subdivision",
@@ -630,7 +633,8 @@
                 "5": "op_3c36a10db77e5561978b4a4354b26d28"
             },
             "spaced_slots": {},
-            "spaced_slots_enabled": false
+            "spaced_slots_enabled": false,
+            "image_editor_subcontext": "ALL"
         }
     },
     "Operators": {

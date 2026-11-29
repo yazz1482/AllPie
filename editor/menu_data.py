@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-ACTION_CONTEXT_CATALOG_API_VERSION = 16
+ACTION_CONTEXT_CATALOG_API_VERSION = 19
 
 from copy import deepcopy
 import re
 import unicodedata
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from ..core.schema import COMMON_KEYMAP, keymap_contexts
+from ..core.schema import COMMON_KEYMAP, IMAGE_EDITOR_SUBCONTEXTS, keymap_contexts
+
+
+IMAGE_EDITOR_SUBCONTEXT_ITEMS = (
+    ("VIEW", "View", "Show this menu while the Image Editor is in View mode"),
+    ("PAINT", "Paint", "Show this menu while the Image Editor is in Paint mode"),
+    ("MASK", "Mask", "Show this menu while the Image Editor is in Mask mode"),
+    ("ALL", "All Modes", "Show this menu in View, Paint and Mask modes"),
+)
 
 
 # Menu browser categories are derived from each menu's Blender keymap context.
@@ -17,7 +25,7 @@ from ..core.schema import COMMON_KEYMAP, keymap_contexts
 # duplicate category field needs to be maintained in configuration files.
 MENU_CATEGORY_ITEMS = (
     ("ALL", "All", "Show menus from every category"),
-    ("COMMON", "Common Menus", "Menus registered in all six built-in AllPie mode contexts"),
+    ("COMMON", "Common Menus", "Menus registered in either the 3D Common or 2D Common contexts"),
     ("OBJECT", "Object", "Menus registered in Object Mode"),
     ("MESH", "Mesh", "Menus registered in Mesh Edit Mode"),
     ("SCULPT", "Sculpt", "Menus registered in Sculpt Mode"),
@@ -27,8 +35,6 @@ MENU_CATEGORY_ITEMS = (
     ("UV_EDITOR", "UV Editor", "Menus registered in Blender's UV Editor"),
     ("IMAGE_EDITOR", "Image Editor", "Menus registered in Blender's Image Editor"),
     ("NODE_EDITOR", "Node Editor", "Menus registered in Shader, Geometry Nodes, Compositor and Texture Node editors"),
-    ("THIRD_PARTY", "Third Party", "Menus contributed by external addons"),
-    ("OTHER", "Other", "Menus using another Blender keymap context"),
 )
 
 CATEGORY_TO_KEYMAP = {
@@ -48,7 +54,7 @@ CATEGORY_TO_KEYMAP = {
 # and stored Blender keymap names. The legacy mode identifiers are preserved;
 # editor contexts use their own identifiers and exact Blender keymap names.
 KEYMAP_ENUM_ITEMS = (
-    ("COMMON", "Common (All Modes)", "Register this menu in Object Mode, Mesh, Sculpt, Image Paint, Vertex Paint and Weight Paint"),
+    ("COMMON", "Common", "Register this menu in the Common context group; choose 2D Views in Menu Settings for UV, Image and Node editors"),
     ("OBJECT_MODE", "Object Mode", "Register this menu in Object Mode"),
     ("MESH", "Mesh", "Register this menu in Mesh Edit Mode"),
     ("SCULPT", "Sculpt", "Register this menu in Sculpt Mode"),
@@ -145,13 +151,16 @@ def get_menu(config: Dict[str, Any], menu_id: str) -> Dict[str, Any]:
 
 
 def category_for_record(record: Mapping[str, Any]) -> str:
-    """Return the primary browser category for one normalized menu record."""
+    """Return the browser category derived only from the menu's keymap scope.
+
+    Ownership is deliberately not a category dimension: third-party menus are
+    grouped alongside local menus registered in the same Blender context.
+    Custom or unrecognized keymap scopes remain visible in the All category.
+    """
     keymap = str(record.get("keymap", "")).strip().casefold()
     if keymap == COMMON_KEYMAP.casefold():
         return "COMMON"
-    if record.get("owner_addon"):
-        return "THIRD_PARTY"
-    return KEYMAP_TO_CATEGORY.get(keymap, "OTHER")
+    return KEYMAP_TO_CATEGORY.get(keymap, "ALL")
 
 
 def filter_menu_records(
@@ -161,12 +170,12 @@ def filter_menu_records(
     """Filter menu records by keymap-derived browser category."""
     category = str(category or "ALL").upper()
     records = list(records)
+    # Older saved preferences may still contain either removed category ID.
+    # Treat them as All so the menu browser never becomes unexpectedly empty.
+    if category in {"OTHER", "THIRD_PARTY"}:
+        category = "ALL"
     if category == "ALL":
         return [dict(record) for record in records]
-    if category == "THIRD_PARTY":
-        # Third-party ownership remains independently filterable, even when a
-        # contributed menu also uses the Common registration scope.
-        return [dict(record) for record in records if record.get("owner_addon")]
     return [
         dict(record)
         for record in records
@@ -187,10 +196,23 @@ def category_label(category: str) -> str:
     return CATEGORY_LABELS.get(str(category).upper(), "All")
 
 
-def keymap_label(keymap: str) -> str:
+def keymap_label(
+    keymap: str,
+    common_2d: bool = False,
+    image_editor_subcontext: str = "ALL",
+) -> str:
     """Return a compact list label for a stored menu registration scope."""
     if str(keymap or "").strip().casefold() == COMMON_KEYMAP.casefold():
-        return "Common"
+        return "Common 2D" if common_2d else "Common 3D"
+    if str(keymap or "").strip().casefold() == "image":
+        labels = {
+            identifier: label
+            for identifier, label, _description in IMAGE_EDITOR_SUBCONTEXT_ITEMS
+        }
+        return (
+            "Image Editor · "
+            f"{labels.get(str(image_editor_subcontext or 'ALL').upper(), 'All Modes')}"
+        )
     return str(keymap or "")
 
 
@@ -204,6 +226,8 @@ def iter_menu_records(config: Mapping[str, Any]) -> List[Dict[str, Any]]:
             "key": menu.get("key", ""),
             "keymodifiers": tuple(menu.get("keymodifiers", ())),
             "keymap": menu.get("keymap", ""),
+            "common_2d": bool(menu.get("common_2d", False)),
+            "image_editor_subcontext": str(menu.get("image_editor_subcontext", "ALL")),
             "enabled": bool(menu.get("enabled", True)),
             "owner_addon": "",
         })
@@ -217,6 +241,8 @@ def iter_menu_records(config: Mapping[str, Any]) -> List[Dict[str, Any]]:
                 "key": menu.get("key", ""),
                 "keymodifiers": tuple(menu.get("keymodifiers", ())),
                 "keymap": menu.get("keymap", ""),
+                "common_2d": bool(menu.get("common_2d", False)),
+                "image_editor_subcontext": str(menu.get("image_editor_subcontext", "ALL")),
                 "enabled": bool(menu.get("enabled", True) and addon.get("enabled", True)),
                 "owner_addon": addon_name,
             })
@@ -228,15 +254,18 @@ def iter_menu_records(config: Mapping[str, Any]) -> List[Dict[str, Any]]:
 def iter_enabled_menus_for_context(
     config: Mapping[str, Any],
     context_name: str = "",
+    *,
+    image_editor_subcontext: str = "",
 ) -> List[Dict[str, Any]]:
     """Return shortcut-enabled menus registered in one Blender context.
 
-    ``Common`` menus are expanded through :func:`keymap_contexts`, so they
-    appear in each supported built-in mode. When the current editor/mode
+    ``Common`` menus are expanded through :func:`keymap_contexts`, so each
+    menu appears only in its selected 2D or 3D context group. When the current editor/mode
     cannot be identified, all enabled menus with a real shortcut are returned
     rather than silently hiding valid destinations.
     """
     target_context = str(context_name or "").strip().casefold()
+    target_image_subcontext = str(image_editor_subcontext or "").strip().upper()
     records = []
     for record in iter_menu_records(config):
         if not record.get("enabled", False):
@@ -244,9 +273,26 @@ def iter_enabled_menus_for_context(
         key = str(record.get("key", "") or "").strip().upper()
         if not key or key == "NONE":
             continue
-        registered_contexts = keymap_contexts(str(record.get("keymap", "")))
-        if target_context and target_context not in {value.casefold() for value in registered_contexts}:
-            continue
+        keymap_value = str(record.get("keymap", "")).strip()
+        if target_context == "image" and target_image_subcontext in {"VIEW", "PAINT", "MASK"}:
+            registered_contexts = ("Image",)
+            keymap_folded = keymap_value.casefold()
+            if keymap_folded == "image":
+                menu_subcontext = str(record.get("image_editor_subcontext", "ALL")).upper()
+                if menu_subcontext not in {"ALL", target_image_subcontext}:
+                    continue
+            elif not (
+                keymap_folded == COMMON_KEYMAP.casefold()
+                and bool(record.get("common_2d", False))
+            ):
+                continue
+        else:
+            registered_contexts = keymap_contexts(
+                keymap_value,
+                bool(record.get("common_2d", False)),
+            )
+            if target_context and target_context not in {value.casefold() for value in registered_contexts}:
+                continue
         item = dict(record)
         item["registered_contexts"] = list(registered_contexts)
         records.append(item)
@@ -307,7 +353,7 @@ def iter_action_records(
                     allowed_references.add(preset_id)
 
         def collect_menu_references(menu: Mapping[str, Any]) -> None:
-            menu_contexts = {name.casefold() for name in keymap_contexts(menu.get("keymap", ""))}
+            menu_contexts = {name.casefold() for name in keymap_contexts(menu.get("keymap", ""), menu.get("common_2d", False))}
             if not menu_contexts.intersection(target_keymaps):
                 return
             for slot_field in ("slots", "spaced_slots"):
@@ -402,6 +448,7 @@ def add_menu(
     menu_id: Optional[str] = None,
     key: str = "A",
     keymap: str = "Object Mode",
+    image_editor_subcontext: str = "VIEW",
 ) -> str:
     """Add a disabled blank built-in menu and return its stable ID.
 
@@ -415,7 +462,7 @@ def add_menu(
     menu_id = str(menu_id or "").strip() or generate_menu_id(config, clean_name)
     if menu_id in config["Menus"]:
         raise ValueError(f"Menu ID '{menu_id}' already exists")
-    config["Menus"][menu_id] = {
+    menu_record = {
         "name": clean_name,
         "key": key,
         "keymodifiers": [],
@@ -425,6 +472,14 @@ def add_menu(
         "spaced_slots": {},
         "spaced_slots_enabled": False,
     }
+    if str(keymap or "").strip().casefold() == COMMON_KEYMAP.casefold():
+        menu_record["common_2d"] = False
+    elif str(keymap or "").strip().casefold() == "image":
+        value = str(image_editor_subcontext or "VIEW").strip().upper()
+        if value not in IMAGE_EDITOR_SUBCONTEXTS:
+            raise ValueError("Image Editor subcontext must be View, Paint, Mask or All Modes")
+        menu_record["image_editor_subcontext"] = value
+    config["Menus"][menu_id] = menu_record
     return menu_id
 
 
@@ -463,12 +518,25 @@ def update_menu(
     slots: Mapping[int, Optional[str]],
     spaced_enabled: bool,
     spaced_slots: Mapping[int, Optional[str]],
+    common_2d: bool = False,
+    image_editor_subcontext: str = "VIEW",
 ) -> None:
     """Write editor values into a mutable v1 config without touching operators."""
     menu = get_menu(config, menu_id)
     menu["name"] = name.strip()
     menu["key"] = key
     menu["keymap"] = keymap.strip()
+    if keymap.strip().casefold() == COMMON_KEYMAP.casefold():
+        menu["common_2d"] = bool(common_2d)
+    else:
+        menu.pop("common_2d", None)
+    if keymap.strip().casefold() == "image":
+        value = str(image_editor_subcontext or "VIEW").strip().upper()
+        if value not in IMAGE_EDITOR_SUBCONTEXTS:
+            raise ValueError("Image Editor subcontext must be View, Paint, Mask or All Modes")
+        menu["image_editor_subcontext"] = value
+    else:
+        menu.pop("image_editor_subcontext", None)
     enabled_modifiers = set(modifiers)
     menu["keymodifiers"] = [
         name for name in ("SHIFT", "CTRL", "ALT", "OSKEY", "HYPER")

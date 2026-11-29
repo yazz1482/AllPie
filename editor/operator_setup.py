@@ -28,7 +28,7 @@ from bpy.props import (
 from ..core import runtime as ConfigRuntime
 from . import menu_data, operator_data, operator_properties
 
-OPERATOR_SETUP_API_VERSION = 25
+OPERATOR_SETUP_API_VERSION = 26
 _DRIVER_STATE_KEY = "_allpie_operator_setup_dynamic_groups_v2"
 _LEGACY_DRIVER_STATE_KEY = "_allpie_operator_setup_dynamic_groups_v1"
 _PANEL_SEARCH_CACHE = None
@@ -808,6 +808,7 @@ class ALLPIE_OT_setup_blender_operator(Operator):
     slot_number: IntProperty(min=1, max=8, default=1, options={"HIDDEN"})
     spaced: BoolProperty(default=False, options={"HIDDEN"})
     context_name: StringProperty(default="", options={"HIDDEN"})
+    common_2d: BoolProperty(default=False, options={"HIDDEN"})
     capture_button_properties: BoolProperty(default=False, options={"HIDDEN"})
     button_properties_json: StringProperty(default="{}", options={"HIDDEN"})
     button_unsupported_properties_json: StringProperty(default="[]", options={"HIDDEN"})
@@ -828,6 +829,9 @@ class ALLPIE_OT_setup_blender_operator(Operator):
     def invoke(self, context, event):
         from . import menu_editor
         prefs = _preferences_from_context(context)
+        # Blender may reuse the operator instance's last-used RNA values.
+        # Reset the hidden scope marker before resolving the current target.
+        self.common_2d = False
         if self.create_new_action:
             # Do not allow Blender's last-used action_id to redirect a new
             # operator search result into the edit-existing-preset path.
@@ -937,14 +941,19 @@ class ALLPIE_OT_setup_blender_operator(Operator):
                 initial_values = action.get("properties", {})
                 self.invoke_operator = bool(action.get("invoke", True))
                 self.preset_name = str(action.get("name") or self.action_id)[:64]
-        if not self.action_id and self.target_menu_id:
+        if self.target_menu_id:
             try:
                 menu_config = _operator_setup_config(prefs, self.target_menu_id)
                 menu = menu_editor.menu_data.get_menu(menu_config, self.target_menu_id)
             except (RuntimeError, KeyError) as error:
                 self.report({"ERROR"}, f"Could not read the target menu: {error}")
                 return {"CANCELLED"}
-            self.context_name = str(menu.get("keymap", self.context_name))
+            self.common_2d = bool(menu.get("common_2d", False))
+            # Preserve a concrete context supplied by right-click capture.
+            # Menu-slot search has no concrete context, so it inherits the
+            # menu's stored keymap group instead.
+            if not self.context_name.strip():
+                self.context_name = str(menu.get("keymap", self.context_name))
         if not self.operator_id:
             self.report({"ERROR"}, "No Blender operator was selected")
             return {"CANCELLED"}
@@ -1169,6 +1178,7 @@ class ALLPIE_OT_setup_blender_operator(Operator):
                 # search alias; the user-edited preset name remains canonical.
                 search_name="",
                 additional_context_names=additional_context_names,
+                common_2d=self.common_2d,
             )
             state = "Added" if created else "Reused"
             self.report({"INFO"}, f"{state} '{self.operator_id}'")

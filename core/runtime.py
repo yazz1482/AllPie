@@ -8,6 +8,7 @@ legacy views and never accesses the filesystem or parses JSON.
 from __future__ import annotations
 
 from copy import deepcopy
+from hashlib import sha1
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
@@ -17,7 +18,7 @@ from .registry import MenuRegistry, build_registry
 from .schema import CompiledConfig, keymap_contexts
 from .validation import ValidationIssue, reserved_menu_shortcut_message, validate_config
 
-RUNTIME_API_VERSION = 27
+RUNTIME_API_VERSION = 29
 
 ADDON_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG_PATH = ADDON_ROOT / "config" / "allpie_config.json"
@@ -39,6 +40,9 @@ INITIALIZED = False
 MENUS: Dict[str, list] = {}
 SPACE_MENUS: Dict[str, list] = {}
 MENU_NAMES: Dict[str, str] = {}
+
+IMAGE_EDITOR_DISPATCH_PREFIX = "__ALLPIE_IMAGE_EDITOR_DISPATCH__:"
+IMAGE_EDITOR_DISPATCHES: Dict[str, Dict[str, Tuple[str, ...]]] = {}
 
 
 def _replace_mapping(target: dict, source: Mapping[str, Any]) -> None:
@@ -309,24 +313,137 @@ def get_keybind_definitions() -> list[tuple]:
         return []
 
     definitions = []
+    image_editor_groups: Dict[Tuple[str, str, Tuple[str, ...]], list[tuple]] = {}
+
+    def append_menu_definitions(
+        menu_id: str,
+        menu: Mapping[str, Any],
+        *,
+        owner_enabled: bool = True,
+    ) -> None:
+        for keymap_name in keymap_contexts(menu.get("keymap", ""), menu.get("common_2d", False)):
+            # The user-facing Image Editor context is backed by Blender's
+            # Image Generic child keymap. Unlike Image View, Image Paint and
+            # Mask Editing, this IMAGE_EDITOR-scoped map is available across
+            # all three UI modes without leaking into the 3D paint or clip
+            # editor contexts.
+            runtime_keymap_name = (
+                "Image Generic"
+                if str(keymap_name).casefold() == "image"
+                else keymap_name
+            )
+            definition = _make_keybind_definition(
+                menu_id,
+                menu,
+                owner_enabled=owner_enabled,
+                keymap_name=runtime_keymap_name,
+            )
+            if str(runtime_keymap_name).casefold() == "image generic":
+                key = str(menu.get("key", "") or "").strip().upper()
+                if not key or key == "NONE":
+                    continue
+                modifiers = definition[5]
+                modifier_signature = tuple(
+                    name for name in ("shift", "ctrl", "alt", "oskey", "hyper")
+                    if modifiers.get(name, False)
+                )
+                signature = (key, definition[3], modifier_signature)
+                image_editor_groups.setdefault(signature, []).append(
+                    (definition, str(menu_id), str(menu.get("image_editor_subcontext", "ALL")).upper(), bool(definition[6]))
+                )
+            else:
+                definitions.append(definition)
+
     for menu_id, menu in ACTIVE_CONFIG["Menus"].items():
-        for keymap_name in keymap_contexts(menu.get("keymap", "")):
-            definitions.append(_make_keybind_definition(menu_id, menu, keymap_name=keymap_name))
+        append_menu_definitions(menu_id, menu)
 
     for addon_id, addon in ACTIVE_CONFIG["ThirdParty"].items():
         for menu_id, menu in addon["Menus"].items():
             qualified_menu_id = f"{addon_id}:{menu_id}"
-            for keymap_name in keymap_contexts(menu.get("keymap", "")):
-                definitions.append(
-                    _make_keybind_definition(
-                        qualified_menu_id,
-                        menu,
-                        owner_enabled=addon.get("enabled", True),
-                        keymap_name=keymap_name,
-                    )
-                )
+            append_menu_definitions(
+                qualified_menu_id,
+                menu,
+                owner_enabled=addon.get("enabled", True),
+            )
+
+    # Blender's Image Generic child keymap is the stable IMAGE_EDITOR-scoped
+    # parent for View, Paint and Mask. Register one physical shortcut per
+    # chord, then route it to the menu assigned to the active AllPie subcontext.
+    IMAGE_EDITOR_DISPATCHES.clear()
+    for signature, entries in image_editor_groups.items():
+        enabled_entries = [entry for entry in entries if entry[3]]
+
+        dispatch_payload = "|".join((signature[0], signature[1], ",".join(signature[2])))
+        dispatch_id = IMAGE_EDITOR_DISPATCH_PREFIX + sha1(
+            dispatch_payload.encode("utf-8")
+        ).hexdigest()[:16]
+
+        # Keep the per-mode routes restricted to menus enabled in AllPie.
+        # The physical keymap item is shared, so its active state is enabled
+        # when at least one subcontext route is enabled.
+        by_subcontext: Dict[str, list[str]] = {}
+        for _definition, menu_id, subcontext, _enabled in enabled_entries:
+            by_subcontext.setdefault(subcontext if subcontext in {"VIEW", "PAINT", "MASK"} else "ALL", []).append(menu_id)
+        IMAGE_EDITOR_DISPATCHES[dispatch_id] = {
+            subcontext: tuple(menu_ids)
+            for subcontext, menu_ids in by_subcontext.items()
+        }
+
+        # Even when every menu sharing this chord is disabled, retain one
+        # inactive keymap entry. This mirrors the old per-menu registration
+        # behavior and keeps configured shortcuts visible in Blender's UI.
+        representative = entries[0][0]
+        definitions.append((
+            dispatch_id,
+            "Image Generic",
+            representative[2],
+            representative[3],
+            dispatch_id,
+            representative[5],
+            bool(enabled_entries),
+        ))
 
     return definitions
+
+
+def is_image_editor_dispatch_id(value: str) -> bool:
+    """Return whether a keymap item points at an Image Editor dispatcher."""
+    return str(value or "").startswith(IMAGE_EDITOR_DISPATCH_PREFIX)
+
+
+def resolve_image_editor_dispatch(dispatch_id: str, context: Any) -> Optional[str]:
+    """Resolve a grouped Image Editor shortcut to its active subcontext menu."""
+    if not is_image_editor_dispatch_id(dispatch_id):
+        return None
+
+    area = getattr(context, "area", None)
+    if getattr(area, "type", None) != "IMAGE_EDITOR":
+        return None
+
+    space = getattr(context, "space_data", None)
+    if space is None:
+        spaces = getattr(area, "spaces", None)
+        space = getattr(spaces, "active", None) if spaces is not None else None
+
+    ui_type = str(getattr(area, "ui_type", "") or "").upper()
+    editor_mode = str(getattr(space, "mode", "") or "").upper()
+    if ui_type in {"UV", "UV_EDITOR"} or editor_mode == "UV":
+        return None
+    try:
+        if bool(getattr(space, "show_uvedit", False)):
+            return None
+    except (AttributeError, ReferenceError, RuntimeError):
+        pass
+
+    ui_mode = str(
+        getattr(space, "ui_mode", "") or getattr(space, "mode", "") or "VIEW"
+    ).upper()
+    if ui_mode not in {"VIEW", "PAINT", "MASK"}:
+        ui_mode = "VIEW"
+
+    subcontexts = IMAGE_EDITOR_DISPATCHES.get(str(dispatch_id), {})
+    candidates = subcontexts.get(ui_mode) or subcontexts.get("ALL") or ()
+    return candidates[0] if candidates else None
 
 
 def _make_keybind_definition(

@@ -52,7 +52,7 @@ def _refresh_configuration_modules():
         operator_properties, operator_setup, config_editor,
     )
 
-    if getattr(ConfigRuntime, "RUNTIME_API_VERSION", 0) < 27:
+    if getattr(ConfigRuntime, "RUNTIME_API_VERSION", 0) < 29:
         # BrushAssets must reload before ConfigLoader and operator_data because
         # both import brush-reference normalization and identity helpers directly.
         importlib.reload(BrushAssets)
@@ -67,16 +67,16 @@ def _refresh_configuration_modules():
 
     if getattr(OperatorValidation, "OPERATOR_VALIDATION_API_VERSION", 0) < 3:
         importlib.reload(OperatorValidation)
-    if getattr(menu_data, "ACTION_CONTEXT_CATALOG_API_VERSION", 0) < 16:
+    if getattr(menu_data, "ACTION_CONTEXT_CATALOG_API_VERSION", 0) < 19:
         importlib.reload(menu_data)
     if getattr(menu_exchange, "MENU_PACKAGE_API_VERSION", 0) < 9:
         importlib.reload(menu_exchange)
-    if getattr(menu_editor, "MENU_EDITOR_API_VERSION", 0) < 36:
+    if getattr(menu_editor, "MENU_EDITOR_API_VERSION", 0) < 39:
         importlib.reload(menu_editor)
     operator_properties_outdated = getattr(operator_properties, "OPERATOR_PROPERTIES_API_VERSION", 0) < 5
-    operator_data_outdated = getattr(operator_data, "OPERATOR_DATA_API_VERSION", 0) < 22
-    operator_setup_outdated = getattr(operator_setup, "OPERATOR_SETUP_API_VERSION", 0) < 25
-    operator_editor_outdated = getattr(operator_editor, "OPERATOR_EDITOR_API_VERSION", 0) < 42
+    operator_data_outdated = getattr(operator_data, "OPERATOR_DATA_API_VERSION", 0) < 23
+    operator_setup_outdated = getattr(operator_setup, "OPERATOR_SETUP_API_VERSION", 0) < 26
+    operator_editor_outdated = getattr(operator_editor, "OPERATOR_EDITOR_API_VERSION", 0) < 45
     if operator_properties_outdated or operator_data_outdated or operator_setup_outdated:
         # Dynamic PropertyGroups are stored in bpy.app.driver_namespace so they
         # can survive Python module reloads. Clear their old schemas before

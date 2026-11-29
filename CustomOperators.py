@@ -638,18 +638,35 @@ class AllPie_OT_ImageEditorSetMode(Operator):
 
     @classmethod
     def poll(cls, context):
-        if context.area is None or context.area.type != "IMAGE_EDITOR":
+        area = getattr(context, "area", None)
+        if area is None or getattr(area, "type", None) != "IMAGE_EDITOR":
+            return False
+        if str(getattr(area, "ui_type", "") or "").upper() in {"UV", "UV_EDITOR"}:
             return False
         space = getattr(context, "space_data", None)
         if space is None:
-            spaces = getattr(context.area, "spaces", None)
+            spaces = getattr(area, "spaces", None)
             space = getattr(spaces, "active", None) if spaces is not None else None
-        return not bool(getattr(space, "show_uvedit", False))
+        return space is not None and not bool(getattr(space, "show_uvedit", False))
 
     def execute(self, context):
+        area = getattr(context, "area", None)
+        if (
+            area is None
+            or getattr(area, "type", None) != "IMAGE_EDITOR"
+            or str(getattr(area, "ui_type", "") or "").upper() in {"UV", "UV_EDITOR"}
+        ):
+            self.report({"WARNING"}, "Mode switching is available only in the Image Editor, not the UV Editor")
+            return {"CANCELLED"}
         space = getattr(context, "space_data", None)
         if space is None:
+            spaces = getattr(area, "spaces", None)
+            space = getattr(spaces, "active", None) if spaces is not None else None
+        if space is None:
             self.report({"WARNING"}, "No active Image Editor space")
+            return {"CANCELLED"}
+        if bool(getattr(space, "show_uvedit", False)):
+            self.report({"WARNING"}, "Mode switching is unavailable while UV editing is active")
             return {"CANCELLED"}
 
         rna = getattr(space, "bl_rna", None)

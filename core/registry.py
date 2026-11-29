@@ -113,6 +113,10 @@ def build_registry(config: Mapping[str, Any]) -> CompiledConfig:
                 else None
             ),
             addon_id=owner_addon,
+            common_2d=bool(menu_data.get("common_2d", False)),
+            image_editor_subcontext=str(
+                menu_data.get("image_editor_subcontext", "ALL")
+            ).upper(),
         )
 
     for menu_id, menu_data in normalized["Menus"].items():

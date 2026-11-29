@@ -724,6 +724,62 @@ def _migrate_v14_to_v15(config: Dict[str, Any]) -> Dict[str, Any]:
     return config
 
 
+def _migrate_v15_to_v16(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Add the mutually exclusive 2D Common menu flag.
+
+    Existing Common menus stay in their established 3D Viewport contexts.
+    The explicit false value makes that default stable for later edits and
+    package exports. The same rule applies to third-party-owned Common menus.
+    """
+    def migrate_menus(menus: Any) -> None:
+        if not isinstance(menus, dict):
+            return
+        for menu in menus.values():
+            if not isinstance(menu, dict):
+                continue
+            if str(menu.get("keymap", "")).strip().casefold() == COMMON_KEYMAP.casefold():
+                menu.setdefault("common_2d", False)
+
+    migrate_menus(config.get("Menus", {}))
+    third_party = config.get("ThirdParty", {})
+    if isinstance(third_party, dict):
+        for addon in third_party.values():
+            if isinstance(addon, dict):
+                migrate_menus(addon.get("Menus", {}))
+
+    config["schema_version"] = 16
+    return config
+
+
+def _migrate_v16_to_v17(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Add Image Editor subcontexts without changing existing menu availability.
+
+    Older Image Editor menus were registered in Blender's shared Image
+    keymap without a mode restriction. Preserve that behavior with ALL. New
+    menus default to View in the editor UI, while users can explicitly choose
+    Paint or Mask. This also keeps IMAGE.MODE available in every Image Editor
+    mode so users can always switch modes again.
+    """
+    def migrate_menus(menus: Any) -> None:
+        if not isinstance(menus, dict):
+            return
+        for menu in menus.values():
+            if not isinstance(menu, dict):
+                continue
+            if str(menu.get("keymap", "")).strip().casefold() == "image":
+                menu.setdefault("image_editor_subcontext", "ALL")
+
+    migrate_menus(config.get("Menus", {}))
+    third_party = config.get("ThirdParty", {})
+    if isinstance(third_party, dict):
+        for addon in third_party.values():
+            if isinstance(addon, dict):
+                migrate_menus(addon.get("Menus", {}))
+
+    config["schema_version"] = 17
+    return config
+
+
 MIGRATIONS: Dict[int, Callable[[Dict[str, Any]], Dict[str, Any]]] = {
     1: _migrate_v1_to_v2,
     2: _migrate_v2_to_v3,
@@ -739,6 +795,8 @@ MIGRATIONS: Dict[int, Callable[[Dict[str, Any]], Dict[str, Any]]] = {
     12: _migrate_v12_to_v13,
     13: _migrate_v13_to_v14,
     14: _migrate_v14_to_v15,
+    15: _migrate_v15_to_v16,
+    16: _migrate_v16_to_v17,
 }
 
 

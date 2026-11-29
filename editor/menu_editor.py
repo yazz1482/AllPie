@@ -26,7 +26,7 @@ from ..core import runtime as ConfigRuntime
 from ..core.validation import reserved_menu_shortcut_message, validate_config
 from . import menu_data, menu_exchange, operator_data
 
-MENU_EDITOR_API_VERSION = 36
+MENU_EDITOR_API_VERSION = 39
 
 _EMPTY_ACTION = "__EMPTY__"
 _ALL_ACTION_ENUM_ITEMS: Tuple[Tuple[Any, ...], ...] = (
@@ -438,6 +438,8 @@ def load_selected_menu(prefs: Any) -> None:
             prefs.editor_menu_key = "A"
             prefs.editor_menu_mode = "OBJECT_MODE"
             prefs.editor_custom_keymap = ""
+            prefs.editor_menu_common_2d = False
+            prefs.editor_menu_image_subcontext = "VIEW"
             prefs.editor_menu_enabled = False
             prefs.editor_menu_shift = False
             prefs.editor_menu_ctrl = False
@@ -474,6 +476,10 @@ def load_selected_menu(prefs: Any) -> None:
         prefs.editor_custom_keymap = (
             menu.get("keymap", "") if prefs.editor_menu_mode == "CUSTOM" else ""
         )
+        prefs.editor_menu_common_2d = bool(menu.get("common_2d", False))
+        prefs.editor_menu_image_subcontext = str(
+            menu.get("image_editor_subcontext", "ALL")
+        ).upper()
 
         modifiers = set(menu.get("keymodifiers", ()))
         prefs.editor_menu_shift = "SHIFT" in modifiers
@@ -503,6 +509,17 @@ def _ensure_editor_state(prefs: Any) -> None:
     Registry.generation is incremented whenever the active configuration is
     replaced, while category changes explicitly invalidate the editor state.
     """
+    # Migrate the two category IDs removed from the browser. Suppress the
+    # EnumProperty update callback while changing the saved preference.
+    category = str(getattr(prefs, "editor_category", "ALL") or "ALL").upper()
+    if category not in menu_data.CATEGORY_LABELS:
+        prefs.editor_loading = True
+        try:
+            prefs.editor_category = "ALL"
+        finally:
+            prefs.editor_loading = False
+        prefs.editor_config_generation = -1
+
     if not ConfigRuntime.INITIALIZED:
         return
 
@@ -537,6 +554,8 @@ def _ensure_editor_state(prefs: Any) -> None:
                 else _format_shortcut(record["key"], record.get("keymodifiers", ()))
             )
             item.keymap = record["keymap"]
+            item.common_2d = record.get("common_2d", False)
+            item.image_editor_subcontext = record.get("image_editor_subcontext", "ALL")
             item.owner_addon = record["owner_addon"]
             item.enabled = record["enabled"]
             if record["menu_id"] == previous_id:
@@ -572,6 +591,8 @@ class AllPieMenuListItem(PropertyGroup):
     key: StringProperty()
     shortcut: StringProperty()
     keymap: StringProperty()
+    common_2d: BoolProperty(default=False)
+    image_editor_subcontext: StringProperty(default="ALL")
     owner_addon: StringProperty()
     enabled: BoolProperty(default=True)
     export_selected: BoolProperty(
@@ -616,7 +637,11 @@ class ALLPIE_UL_menu_list(UIList):
         row.label(text="", icon="CHECKMARK" if item.enabled else "DOT")
         row.label(text=item.name or item.menu_id)
         row.label(text=item.shortcut)
-        row.label(text=menu_data.keymap_label(item.keymap) or item.owner_addon)
+        row.label(text=menu_data.keymap_label(
+            item.keymap,
+            item.common_2d,
+            item.image_editor_subcontext,
+        ) or item.owner_addon)
 
 
 def _slot_values(collection: Any) -> Dict[int, str]:
@@ -900,6 +925,8 @@ def _build_menu_draft_config(prefs: Any) -> Dict[str, Any]:
         slots=_slot_values(prefs.editor_slots),
         spaced_enabled=prefs.editor_spaced_enabled,
         spaced_slots=_slot_values(prefs.editor_spaced_slots),
+        common_2d=prefs.editor_menu_common_2d,
+        image_editor_subcontext=prefs.editor_menu_image_subcontext,
     )
     return config
 
@@ -1007,19 +1034,22 @@ class ALLPIE_OT_menu_add(Operator):
         default="OBJECT_MODE",
     )
     custom_keymap: StringProperty(name="Custom Keymap", default="")
+    image_editor_subcontext: EnumProperty(
+        name="Subcontext",
+        description="Choose which Image Editor mode can open this menu",
+        items=menu_data.IMAGE_EDITOR_SUBCONTEXT_ITEMS,
+        default="VIEW",
+    )
 
     def invoke(self, context, event):
         prefs = _preferences_from_context(context)
         if prefs is not None:
-            if prefs.editor_category == "OTHER":
-                self.keymap = "CUSTOM"
-                self.custom_keymap = ""
-            else:
-                default_keymap = menu_data.CATEGORY_TO_KEYMAP.get(
-                    prefs.editor_category, "Object Mode"
-                )
-                self.keymap = menu_data.keymap_identifier(default_keymap)
-                self.custom_keymap = ""
+            default_keymap = menu_data.CATEGORY_TO_KEYMAP.get(
+                str(prefs.editor_category or "ALL").upper(), "Object Mode"
+            )
+            self.keymap = menu_data.keymap_identifier(default_keymap)
+            self.custom_keymap = ""
+            self.image_editor_subcontext = "VIEW"
         return context.window_manager.invoke_props_dialog(self, width=360)
 
     def draw(self, context):
@@ -1037,6 +1067,8 @@ class ALLPIE_OT_menu_add(Operator):
         layout.prop(self, "keymap")
         if self.keymap == "CUSTOM":
             layout.prop(self, "custom_keymap")
+        elif self.keymap == "IMAGE_EDITOR":
+            layout.prop(self, "image_editor_subcontext")
         layout.label(text="The new menu starts disabled with a default A shortcut and eight empty slots.", icon="INFO")
         layout.label(text="You can assign its shortcut in the menu editor after creation.")
 
@@ -1054,6 +1086,7 @@ class ALLPIE_OT_menu_add(Operator):
                 name=self.name,
                 key=self.key,
                 keymap=menu_data.keymap_value(self.keymap, self.custom_keymap),
+                image_editor_subcontext=self.image_editor_subcontext,
             )
             ConfigRuntime.replace_and_save_configuration(config)
             _rebuild_keymaps()
@@ -1539,12 +1572,7 @@ def draw_menu_editor(layout: Any, prefs: Any, context: Any) -> None:
         maxrows=18,
     )
     buttons = browser.row(align=True)
-    # Third-party menus are contributed by their owning addons; the generic
-    # Add Menu action creates a built-in menu and therefore is not available
-    # while browsing that category. Duplicate and Remove remain available.
-    add_column = buttons.column()
-    add_column.enabled = prefs.editor_category != "THIRD_PARTY"
-    add_column.operator("allpie.menu_editor_add", text="", icon="ADD")
+    buttons.operator("allpie.menu_editor_add", text="", icon="ADD")
     buttons.operator("allpie.menu_editor_duplicate", text="", icon="DUPLICATE")
     buttons.operator("allpie.menu_editor_remove", text="", icon="REMOVE")
 
@@ -1625,6 +1653,11 @@ def draw_menu_editor(layout: Any, prefs: Any, context: Any) -> None:
 
     row = details.row(align=True)
     row.prop(prefs, "editor_menu_enabled", text="Enabled")
+    if prefs.editor_menu_mode == "COMMON":
+        row.prop(prefs, "editor_menu_common_2d", text="2D Views")
+    elif prefs.editor_menu_mode == "IMAGE_EDITOR":
+        row = details.row(align=True)
+        row.prop(prefs, "editor_menu_image_subcontext", text="Subcontext")
     # Keep both slot sets side by side, but list their eight actions vertically.
     # Each action button has compact gear and clear icons at its right edge.
     configurable_action_ids = _configurable_slot_action_ids(prefs)
