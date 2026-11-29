@@ -780,6 +780,75 @@ def _migrate_v16_to_v17(config: Dict[str, Any]) -> Dict[str, Any]:
     return config
 
 
+def _migrate_v17_to_v18(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove the retired bundled Retopology tools from saved configurations.
+
+    AllPie no longer ships the Retopology or Curve Tools modules. Remove the
+    built-in Edit Mode Retopology menu and presets that invoked operators from
+    either retired module. Clear references to those presets from any remaining
+    user or third-party menus, but preserve ordinary Blender actions that happened
+    to be shared with the old Retopology pie.
+    """
+    retired_operator_ids = {
+        "cop.init_retopo",
+        "cop.weld_topology",
+        "cop.relax_topology",
+        "cop.add_strips",
+        "cop.add_stroke",
+        "allpie.visual_curve_tool",
+    }
+    retired_references = set()
+
+    def collect_retired_presets(actions: Any) -> None:
+        if not isinstance(actions, dict):
+            return
+        for action_key, action in list(actions.items()):
+            if not isinstance(action, dict):
+                continue
+            if action.get("operator_id") not in retired_operator_ids:
+                continue
+            retired_references.add(str(action_key))
+            preset_id = action.get("preset_id")
+            if preset_id is not None:
+                retired_references.add(str(preset_id))
+            del actions[action_key]
+
+    collect_retired_presets(config.get("Operators", {}))
+
+    third_party = config.get("ThirdParty", {})
+    if isinstance(third_party, dict):
+        for addon in third_party.values():
+            if isinstance(addon, dict):
+                collect_retired_presets(addon.get("Operators", {}))
+
+    def clean_menus(menus: Any) -> None:
+        if not isinstance(menus, dict):
+            return
+        for menu in menus.values():
+            if not isinstance(menu, dict):
+                continue
+            for slot_field in ("slots", "spaced_slots"):
+                slots = menu.get(slot_field)
+                if not isinstance(slots, dict):
+                    continue
+                for slot_id, reference in list(slots.items()):
+                    if str(reference) in retired_references:
+                        del slots[slot_id]
+
+    menus = config.get("Menus", {})
+    if isinstance(menus, dict):
+        menus.pop("EDIT.RETOPO", None)
+        clean_menus(menus)
+
+    if isinstance(third_party, dict):
+        for addon in third_party.values():
+            if isinstance(addon, dict):
+                clean_menus(addon.get("Menus", {}))
+
+    config["schema_version"] = 18
+    return config
+
+
 MIGRATIONS: Dict[int, Callable[[Dict[str, Any]], Dict[str, Any]]] = {
     1: _migrate_v1_to_v2,
     2: _migrate_v2_to_v3,
@@ -797,6 +866,7 @@ MIGRATIONS: Dict[int, Callable[[Dict[str, Any]], Dict[str, Any]]] = {
     14: _migrate_v14_to_v15,
     15: _migrate_v15_to_v16,
     16: _migrate_v16_to_v17,
+    17: _migrate_v17_to_v18,
 }
 
 

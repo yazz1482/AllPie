@@ -1,5 +1,5 @@
 {
-    "schema_version": 17,
+    "schema_version": 18,
     "Menus": {
         "OBJECT.ADD": {
             "name": "Add Object",
@@ -388,25 +388,6 @@
                 "3": "op_d053573b96e953f3ac3f16f387609fd2",
                 "7": "op_506c226b6f7f5bfab127b7617980ed48",
                 "4": "op_fbd8fbd56bf253fb9a9a279c7b83de3f"
-            },
-            "spaced_slots": {},
-            "spaced_slots_enabled": false
-        },
-        "EDIT.RETOPO": {
-            "name": "Retopology",
-            "key": "C",
-            "keymodifiers": [],
-            "keymap": "Mesh",
-            "enabled": true,
-            "slots": {
-                "1": "op_81b785690f50587a8c3e821935ceaece",
-                "2": "op_ab7a5ce76eb95b898a1c615b4e395254",
-                "3": "op_3338077c28bf5420a663892b5d0056f9",
-                "4": "op_a4b1118c47e15d8cb584f6315fb035a0",
-                "5": "op_3ff363f9fb5c58b2a1f3a3a8bae649ad",
-                "6": "op_ebebba7032145322974be804d0542db8",
-                "7": "op_b94665a4a0005ddca59c5ba1f160b11a",
-                "8": "op_2c4c03800d1956dd9cabfc973931fdf8"
             },
             "spaced_slots": {},
             "spaced_slots_enabled": false
@@ -2493,61 +2474,6 @@
             "contexts": [],
             "preset_id": "op_fbd8fbd56bf253fb9a9a279c7b83de3f",
             "enum_value": 2146756757
-        },
-        "INITIALIZE_RETOPO": {
-            "name": "Initialize Retopo",
-            "operator_id": "cop.init_retopo",
-            "invoke": true,
-            "properties": {},
-            "search_name": "Initialize Retopology Setup",
-            "description": "Prepare the active mesh for AllPie retopology: store it as the retopo mesh and enable the retopology viewport overlay and face-project snapping.",
-            "contexts": [],
-            "preset_id": "op_81b785690f50587a8c3e821935ceaece",
-            "enum_value": 1215385879
-        },
-        "WELD_TOPOLOGY_BRUSH": {
-            "name": "Weld Topology Brush",
-            "operator_id": "cop.weld_topology",
-            "invoke": true,
-            "properties": {},
-            "search_name": "Weld Retopology Vertices",
-            "description": "Start the interactive retopology weld tool. Drag a retopology vertex toward nearby vertices to weld them together.",
-            "contexts": [],
-            "preset_id": "op_ab7a5ce76eb95b898a1c615b4e395254",
-            "enum_value": 525851038
-        },
-        "RELAX_TOPOLOGY_BRUSH": {
-            "name": "Relax Topology Brush",
-            "operator_id": "cop.relax_topology",
-            "invoke": true,
-            "properties": {},
-            "search_name": "Relax Retopology Topology",
-            "description": "Start the interactive retopology relax brush to even out vertex spacing while maintaining the surface shape.",
-            "contexts": [],
-            "preset_id": "op_3338077c28bf5420a663892b5d0056f9",
-            "enum_value": 645583646
-        },
-        "STRIPS_TOOL": {
-            "name": "Strips Tool",
-            "operator_id": "cop.add_strips",
-            "invoke": true,
-            "properties": {},
-            "search_name": "Draw Quad Strips on Surface",
-            "description": "Draw a guide stroke on the target surface to generate a snapped strip of quad polygons.",
-            "contexts": [],
-            "preset_id": "op_a4b1118c47e15d8cb584f6315fb035a0",
-            "enum_value": 1278625489
-        },
-        "STROKES_TOOL": {
-            "name": "Strokes Tool",
-            "operator_id": "cop.add_stroke",
-            "invoke": true,
-            "properties": {},
-            "search_name": "Create Quads from Guide Strokes",
-            "description": "Draw multiple guide strokes to generate quad topology between the guides.",
-            "contexts": [],
-            "preset_id": "op_3ff363f9fb5c58b2a1f3a3a8bae649ad",
-            "enum_value": 1363764778
         },
         "DRAW_SHARP": {
             "name": "DRAW SHARP",

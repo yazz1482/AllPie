@@ -3,9 +3,7 @@ import importlib
 from pathlib import Path
 
 from . import Preferences
-from . import CurveTools
 from . import CustomOperators
-from . import retopologytools
 from . import RadialMenu
 from .core import runtime as ConfigRuntime
 
@@ -14,9 +12,7 @@ from .core import runtime as ConfigRuntime
 # _refresh_configuration_modules(), so it is deliberately not repeated here.
 submodules = (
     CustomOperators,
-    retopologytools,
     RadialMenu,
-    CurveTools,
 )
 
 
@@ -52,7 +48,7 @@ def _refresh_configuration_modules():
         operator_properties, operator_setup, config_editor,
     )
 
-    if getattr(ConfigRuntime, "RUNTIME_API_VERSION", 0) < 29:
+    if getattr(ConfigRuntime, "RUNTIME_API_VERSION", 0) < 30:
         # BrushAssets must reload before ConfigLoader and operator_data because
         # both import brush-reference normalization and identity helpers directly.
         importlib.reload(BrushAssets)
@@ -126,16 +122,12 @@ def register():
         importlib.reload(mod)
     Preferences.register()
     CustomOperators.register()
-    retopologytools.register()
     RadialMenu.register()
-    CurveTools.register()
 
 def unregister():
     # Unregister in reverse registration order so keymaps and classes are
     # removed before the preference classes and runtime cache disappear.
-    CurveTools.unregister()
     RadialMenu.unregister()
-    retopologytools.unregister()
     CustomOperators.unregister()
     Preferences.unregister()
     ConfigRuntime.clear()

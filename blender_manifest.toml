@@ -1,12 +1,23 @@
 schema_version = "1.0.0"
-id = "AllPie"
-version = "1.6.32"
+id = "allpie"
+version = "1.6.36"
 name = "AllPie"
 tagline = "Pie Menus Everywhere"
 maintainer = "YAZZ"
 type = "add-on"
-tags = ["User Interface"]
+tags = ["3D View", "Modeling", "Mesh", "Paint", "Sculpt", "Node", "UV", "User Interface"]
 blender_version_min = "5.2.0"
 license = ["SPDX:GPL-3.0-or-later"]
 website = "https://github.com/yazz1482/AllPie"
+support = "https://github.com/yazz1482/AllPie/issues"
 copyright = ["2026 YAZZ"]
+
+[permissions]
+files = "Save settings and import or export AllPie configuration files"
+
+[build]
+paths_exclude_pattern = [
+    "__pycache__/",
+    "/.git/",
+    "/*.zip",
+]

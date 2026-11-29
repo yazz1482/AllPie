@@ -18,7 +18,7 @@ from .registry import MenuRegistry, build_registry
 from .schema import CompiledConfig, keymap_contexts
 from .validation import ValidationIssue, reserved_menu_shortcut_message, validate_config
 
-RUNTIME_API_VERSION = 29
+RUNTIME_API_VERSION = 30
 
 ADDON_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG_PATH = ADDON_ROOT / "config" / "allpie_config.json"

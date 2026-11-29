@@ -35,8 +35,21 @@ HOLD_TIME = 0.150
 
 FONT_ID = 0
 FONT_SIZE = 15
+SLOT_NUMBER_FONT_SIZE = 10
 OUTLINE_WIDTH = 1.75
 MENU_NAME_OFFSET = 12
+
+# Empty slots keep the configured palette, but use less alpha so assigned
+# actions remain the visual focus. Slot numbers stay slightly more legible
+# than the empty label so the eight directions remain easy to learn.
+EMPTY_SLOT_FILL_ALPHA = 0.32
+EMPTY_SLOT_OUTLINE_ALPHA = 0.38
+EMPTY_SLOT_LABEL_ALPHA = 0.38
+EMPTY_SLOT_NUMBER_ALPHA = 0.78
+SLOT_NUMBER_ALPHA = 0.78
+SLOT_NUMBER_TEXT_GAP = 4
+BOX_CORNER_RADIUS = 5
+BOX_CORNER_SEGMENTS = 4
 
 # COLORS
 SLOT_COLOR = (0.08, 0.08, 0.08, 0.90)
@@ -451,24 +464,72 @@ def update_active(self, x, y):
     self.active = int(angle / (math.tau / self.slices))
 
 
+def _rounded_rect_points(
+    left, bottom, right, top, radius, segments=BOX_CORNER_SEGMENTS
+):
+    """Return perimeter points for a softly rounded rectangle."""
+    radius = max(0.0, min(float(radius), (right - left) * 0.5, (top - bottom) * 0.5))
+    if radius <= 0.0:
+        return (
+            (left, bottom),
+            (right, bottom),
+            (right, top),
+            (left, top),
+        )
+
+    segments = max(1, int(segments))
+    corners = (
+        (right - radius, bottom + radius, -90.0),
+        (right - radius, top - radius, 0.0),
+        (left + radius, top - radius, 90.0),
+        (left + radius, bottom + radius, 180.0),
+    )
+    points = []
+    for center_x, center_y, start_degrees in corners:
+        for segment in range(segments + 1):
+            angle = math.radians(start_degrees + 90.0 * segment / segments)
+            points.append((
+                center_x + math.cos(angle) * radius,
+                center_y + math.sin(angle) * radius,
+            ))
+    return tuple(points)
+
+
 def build_geometry(self):
     self.box_batches = []
     outline_verts = []
+    empty_outline_verts = []
     self.labels = []
+    self.slot_numbers = []
 
     slice_angle = math.tau / self.slices
     start_angle = math.pi / 2 + slice_angle / 2
 
     blf.size(FONT_ID, FONT_SIZE)
     line_height = blf.dimensions(FONT_ID, "Ag")[1]
+    blf.size(FONT_ID, SLOT_NUMBER_FONT_SIZE)
+    number_height = blf.dimensions(FONT_ID, "8.")[1]
+    blf.size(FONT_ID, FONT_SIZE)
 
     for item in self.menu:
         i = item["slot"]
         name = item["label"]
+        is_empty = bool(item.get("empty", False))
         angle = start_angle - (i + 0.5) * slice_angle
         lines = name.split("\n")
         line_widths = [blf.dimensions(FONT_ID, line)[0] for line in lines]
-        text_width = max(line_widths, default=0)
+
+        # Render the one-based index inline with the first line. The number
+        # remains smaller than the action label, with a compact fixed gap.
+        number = f"{i + 1}."
+        blf.size(FONT_ID, SLOT_NUMBER_FONT_SIZE)
+        number_width, _ = blf.dimensions(FONT_ID, number)
+        blf.size(FONT_ID, FONT_SIZE)
+        first_line_width = number_width + SLOT_NUMBER_TEXT_GAP + line_widths[0]
+        text_width = (
+            max(first_line_width, *line_widths[1:])
+            if len(line_widths) > 1 else first_line_width
+        )
         text_height = len(lines) * line_height
         box_width = max(MIN_BOX_WIDTH, text_width + BOX_PADDING_X * 2)
         box_height = max(MIN_BOX_HEIGHT, text_height + BOX_PADDING_Y * 2)
@@ -477,35 +538,50 @@ def build_geometry(self):
         x = (left + right) * 0.5
         y = (bottom + top) * 0.5
 
-        verts = (
-            (left, bottom),
-            (right, bottom),
-            (right, top),
-            (left, top),
+        perimeter = _rounded_rect_points(
+            left, bottom, right, top, BOX_CORNER_RADIUS, BOX_CORNER_SEGMENTS
         )
+        fill_verts = [(x, y), *perimeter]
+        fill_indices = tuple(
+            (0, point_index + 1, ((point_index + 1) % len(perimeter)) + 1)
+            for point_index in range(len(perimeter))
+        )
+        batch = batch_for_shader(
+            self.shader,
+            "TRIS",
+            {"pos": fill_verts},
+            indices=fill_indices,
+        )
+        self.box_batches.append((i, batch, is_empty))
 
-        batch = batch_for_shader(self.shader, "TRIS", {"pos": verts}, indices=((0, 1, 2), (0, 2, 3)))
-        self.box_batches.append((i, batch))
-
-        outline_verts.extend((
-            verts[0], verts[1],
-            verts[1], verts[2],
-            verts[2], verts[3],
-            verts[3], verts[0],
-        ))
+        target_outline_verts = empty_outline_verts if is_empty else outline_verts
+        for point_index, point in enumerate(perimeter):
+            next_point = perimeter[(point_index + 1) % len(perimeter)]
+            target_outline_verts.extend((point, next_point))
 
         total_height = len(lines) * line_height
         text_lines = []
-        for line_index, line in enumerate(lines):
-            width, _ = blf.dimensions(FONT_ID, line)
-            line_y = y + total_height / 2 - (line_index + 1) * line_height
-            text_lines.append((line, x - width / 2, line_y))
+        number_x = x - first_line_width * 0.5
+        label_x = number_x + number_width + SLOT_NUMBER_TEXT_GAP
+        first_line_y = y + total_height / 2 - line_height
+        number_y = first_line_y + (line_height - number_height) * 0.5
 
-        self.labels.append((i, text_lines))
+        for line_index, line in enumerate(lines):
+            width = line_widths[line_index]
+            line_y = y + total_height / 2 - (line_index + 1) * line_height
+            line_x = label_x if line_index == 0 else x - width * 0.5
+            text_lines.append((line, line_x, line_y))
+
+        self.labels.append((i, text_lines, is_empty))
+        self.slot_numbers.append((i, number, number_x, number_y, is_empty))
 
     self.box_outline_batch = (
         batch_for_shader(self.separator_shader, "LINES", {"pos": outline_verts})
         if outline_verts else None
+    )
+    self.empty_box_outline_batch = (
+        batch_for_shader(self.separator_shader, "LINES", {"pos": empty_outline_verts})
+        if empty_outline_verts else None
     )
 
 
@@ -528,8 +604,11 @@ def draw_boxes(self):
     slot_color = self.slot_colors[self.space]
     active_slot_color = self.active_slot_colors[self.space]
 
-    for slot, batch in self.box_batches:
-        self.shader.uniform_float("color", active_slot_color if slot == self.active else slot_color)
+    for slot, batch, is_empty in self.box_batches:
+        color = active_slot_color if slot == self.active else slot_color
+        if is_empty and slot != self.active:
+            color = (*color[:3], color[3] * EMPTY_SLOT_FILL_ALPHA)
+        self.shader.uniform_float("color", color)
         batch.draw(self.shader)
 
 
@@ -538,11 +617,31 @@ def draw_labels(self):
     font_color = self.font_colors[self.space]
     active_font_color = self.active_font_colors[self.space]
 
-    for slot, text_lines in self.labels:
-        blf.color(FONT_ID, *(active_font_color if slot == self.active else font_color))
+    for slot, text_lines, is_empty in self.labels:
+        color = active_font_color if slot == self.active else font_color
+        if is_empty and slot != self.active:
+            color = (*color[:3], color[3] * EMPTY_SLOT_LABEL_ALPHA)
+        blf.color(FONT_ID, *color)
         for line, x, y in text_lines:
             blf.position(FONT_ID, x, y, 0)
             blf.draw(FONT_ID, line)
+
+
+def draw_slot_numbers(self):
+    """Draw the one-based slot prefix immediately before each action label."""
+    font_color = self.font_colors[self.space]
+    active_font_color = self.active_font_colors[self.space]
+    blf.size(FONT_ID, SLOT_NUMBER_FONT_SIZE)
+
+    for slot, number, x, y, is_empty in self.slot_numbers:
+        color = active_font_color if slot == self.active else font_color
+        alpha = EMPTY_SLOT_NUMBER_ALPHA if is_empty else SLOT_NUMBER_ALPHA
+        if slot == self.active:
+            alpha = 1.0
+        color = (*color[:3], color[3] * alpha)
+        blf.color(FONT_ID, *color)
+        blf.position(FONT_ID, x, y, 0)
+        blf.draw(FONT_ID, number)
 
 
 def draw_menu_name(self, font_color):
@@ -620,7 +719,19 @@ def draw_menu(self):
         self.box_outline_batch.draw(self.separator_shader)
         gpu.state.line_width_set(1.0)
 
+    if self.empty_box_outline_batch is not None:
+        empty_outline_color = (
+            *outline_color[:3],
+            outline_color[3] * EMPTY_SLOT_OUTLINE_ALPHA,
+        )
+        self.separator_shader.bind()
+        self.separator_shader.uniform_float("color", empty_outline_color)
+        gpu.state.line_width_set(OUTLINE_WIDTH)
+        self.empty_box_outline_batch.draw(self.separator_shader)
+        gpu.state.line_width_set(1.0)
+
     font_color = self.font_colors[self.space]
+    draw_slot_numbers(self)
     draw_labels(self)
     draw_menu_name(self, font_color)
     draw_assignment_info(self, font_color)
@@ -773,6 +884,8 @@ def finish(self, context=None):
 
     self.box_batches = []
     self.box_outline_batch = None
+    self.empty_box_outline_batch = None
+    self.slot_numbers = []
     self.gesture_batch = None
     self.gesture_endpoint_batch = None
     _tag_origin_redraw(self)
@@ -933,6 +1046,8 @@ class _RadialMenuOperatorMixin:
         self.hold_timer_active = False
         self.box_batches = []
         self.box_outline_batch = None
+        self.empty_box_outline_batch = None
+        self.slot_numbers = []
         self.gesture_batch = None
         self.gesture_endpoint_batch = None
 

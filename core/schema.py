@@ -11,7 +11,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 SLOT_COUNT = 8
 SLOT_IDS = tuple(str(index) for index in range(1, SLOT_COUNT + 1))
 
