@@ -729,7 +729,14 @@ def _draw_property_group(
         identifier = spec["identifier"]
         is_panel_id = operator_id == "wm.call_panel" and identifier == "name"
         is_menu_id = operator_id in {"wm.call_menu", "wm.call_menu_pie"} and identifier == "name"
-        is_tool_target_space = operator_id == "wm.tool_set_by_id" and identifier == "space_type"
+        is_tool_target_space = (
+            operator_id in {
+                "wm.tool_set_by_id",
+                "wm.tool_set_by_index",
+                "wm.tool_set_by_brush_type",
+            }
+            and identifier == "space_type"
+        )
         row = layout.row()
         label = (
             "Panel ID" if is_panel_id else
@@ -758,7 +765,11 @@ def _draw_property_group(
             browse.target_property = identifier
         if is_tool_target_space:
             layout.label(
-                text="Controls where Blender activates the tool; it does not control which AllPie menu context lists this preset.",
+                text="Leave Empty to use the editor where the radial menu was opened. A specific editor overrides that context.",
+                icon="INFO",
+            )
+            layout.label(
+                text="This controls Blender tool activation, not which AllPie menu context lists the preset.",
                 icon="INFO",
             )
         if is_panel_id:

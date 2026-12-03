@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
-OPERATOR_VALIDATION_API_VERSION = 4
+OPERATOR_VALIDATION_API_VERSION = 5
 
 _OPERATOR_ID_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _OPERATOR_RNA_CACHE: dict[str, tuple[Any, Any]] = {}
@@ -23,6 +23,26 @@ _REQUIRED_NAME_OPERATORS = {
     "wm.call_menu",
     "wm.call_menu_pie",
 }
+
+# Blender's tool-selection operators treat an *unset* space_type as
+# "use context.space_data.type". Passing their RNA default ("EMPTY")
+# explicitly disables that fallback and makes tool activation fail because
+# EMPTY is not an actual editor space. These operators share this behavior
+# through WM_OT_tool_set_by_id.space_type_from_operator().
+_CONTEXT_INFERRED_SPACE_TYPE_OPERATORS = frozenset({
+    "wm.tool_set_by_id",
+    "wm.tool_set_by_index",
+    "wm.tool_set_by_brush_type",
+})
+
+
+def _is_context_inferred_space_type(operator_id: str, identifier: str, value: Any) -> bool:
+    return (
+        operator_id in _CONTEXT_INFERRED_SPACE_TYPE_OPERATORS
+        and identifier == "space_type"
+        and isinstance(value, str)
+        and value == "EMPTY"
+    )
 
 
 @dataclass(frozen=True)
@@ -337,7 +357,12 @@ def validate_operator_preset(
             # keeping the persistent JSON representation sparse.
             if not bool(getattr(prop, "is_readonly", False)):
                 default_value = _rna_default_for_execution(prop)
-                if default_value is not _NO_DEFAULT:
+                if (
+                    default_value is not _NO_DEFAULT
+                    and not _is_context_inferred_space_type(
+                        operator_id, identifier, default_value
+                    )
+                ):
                     execution_properties[identifier] = default_value
 
             # Hidden fields are often intentionally omitted by the UI, but
@@ -393,6 +418,12 @@ def validate_operator_preset(
         # JSON stores enum flags and arrays as arrays. Convert them to the
         # Python value shapes expected by Blender's operator call API.
         prop_type = str(getattr(prop, "type", "") or "").upper()
+        # "EMPTY" is Blender's sentinel for inferring the current editor in
+        # the tool-selection operators above. Passing it explicitly changes
+        # the meaning from "infer" to the invalid EMPTY space type. Treat both
+        # omitted defaults and legacy explicitly stored EMPTY values as unset.
+        if _is_context_inferred_space_type(operator_id, identifier, value):
+            continue
         if prop_type == "ENUM" and bool(getattr(prop, "is_enum_flag", False)):
             execution_properties[identifier] = set(value) if isinstance(value, (list, tuple, set, frozenset)) else value
         elif bool(getattr(prop, "is_array", False)) and isinstance(value, list):

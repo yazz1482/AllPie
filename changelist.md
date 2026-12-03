@@ -1,5 +1,14 @@
 # AllPie Changelist
 
+## 1.6.39 — Context-Aware Blender Tool Activation
+
+- Preserve Blender's implicit current-editor behavior for `wm.tool_set_by_id`, `wm.tool_set_by_index` and `wm.tool_set_by_brush_type` when their `space_type` is `EMPTY`.
+- Do not materialize or pass the `EMPTY` sentinel as an explicit `space_type`; Blender interprets an unset property as the current editor, while an explicitly set `EMPTY` space cannot activate a tool.
+- Treat legacy presets that explicitly stored `space_type: "EMPTY"` as context-inferred so existing tool presets recover without manual editing.
+- Preserve explicitly selected target editors such as `VIEW_3D` and `IMAGE_EDITOR`.
+- Clarify in the Configure Operator Preset dialog that leaving Target Editor as Empty uses the editor where the radial menu was opened.
+- Keep deterministic RNA default reconstruction for all other supported operator properties.
+
 ## 1.6.38 — Deterministic Operator Defaults
 
 - Materialize omitted writable RNA defaults immediately before `bpy.ops` execution for supported scalar, enum-flag and numeric-array properties.
@@ -10,7 +19,7 @@
 
 - Preserve supported hidden operator properties when capturing Blender UI buttons through the right-click **Add to AllPie Menu** workflow.
 - Keep captured hidden properties in the internal operator preset and execution schema while hiding them from the Configure Operator Preset dialog.
-- Preserve button-specific parameters for operators that use one operator ID with hidden enum values to represent different actions.
+- Preserve button-specific parameters for operators that use one operator ID with hidden enum values to represent different actions, including MIO3 UV Align (`uv.mio3_align.type`).
 - Continue excluding unsupported hidden RNA properties from the setup schema to avoid surfacing irrelevant internal fields.
 - Invalidate and rebuild cached operator property groups after updating the property schema.
 
