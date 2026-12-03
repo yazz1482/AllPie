@@ -1,5 +1,19 @@
 # AllPie Changelist
 
+## 1.6.38 — Deterministic Operator Defaults
+
+- Materialize omitted writable RNA defaults immediately before `bpy.ops` execution for supported scalar, enum-flag and numeric-array properties.
+- Execute sparse presets from a deterministic baseline instead of allowing Blender's retained last-used operator-button values to leak into later AllPie actions.
+- Give explicitly configured preset values precedence over reconstructed defaults, while keeping persistent operator presets sparse.
+
+## 1.6.37 — Hidden Operator Property Capture
+
+- Preserve supported hidden operator properties when capturing Blender UI buttons through the right-click **Add to AllPie Menu** workflow.
+- Keep captured hidden properties in the internal operator preset and execution schema while hiding them from the Configure Operator Preset dialog.
+- Preserve button-specific parameters for operators that use one operator ID with hidden enum values to represent different actions.
+- Continue excluding unsupported hidden RNA properties from the setup schema to avoid surfacing irrelevant internal fields.
+- Invalidate and rebuild cached operator property groups after updating the property schema.
+
 ## 1.6.36 — Blender Extensions Package
 
 - Prepare the AllPie package for distribution through the Blender Extensions platform, including its manifest, listing metadata, supported tags and filesystem permission declaration.

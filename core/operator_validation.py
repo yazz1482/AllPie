@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
-OPERATOR_VALIDATION_API_VERSION = 3
+OPERATOR_VALIDATION_API_VERSION = 4
 
 _OPERATOR_ID_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _OPERATOR_RNA_CACHE: dict[str, tuple[Any, Any]] = {}
@@ -104,6 +104,92 @@ def _is_number(value: Any) -> bool:
 def _issue(result: OperatorValidationResult, severity: str, path: str, message: str) -> None:
     issue = OperatorValidationIssue(severity, path, message)
     (result.errors if severity == "error" else result.warnings).append(issue)
+
+
+_NO_DEFAULT = object()
+
+
+def _rna_default_for_execution(prop: Any) -> Any:
+    """Return an operator property's RNA default in bpy.ops-compatible form.
+
+    AllPie stores presets sparsely by omitting values equal to RNA defaults.
+    Blender may retain previous values for operator buttons, however, so an
+    omitted property must be explicitly reset when the action is executed.
+    Only scalar and numeric-array types supported by the preset model are
+    materialized here; pointers, collections and unknown types are left alone.
+    """
+    prop_type = str(getattr(prop, "type", "") or "").upper()
+    is_array = bool(getattr(prop, "is_array", False))
+    enum_flag = prop_type == "ENUM" and bool(getattr(prop, "is_enum_flag", False))
+
+    if enum_flag:
+        value = getattr(prop, "default_flag", None)
+        if value is None:
+            value = getattr(prop, "default", None)
+        if value is None:
+            return _NO_DEFAULT
+        try:
+            values = {str(value)} if isinstance(value, str) else {str(item) for item in value}
+        except TypeError:
+            return _NO_DEFAULT
+        allowed = _static_enum_identifiers(prop)
+        if allowed is not None and not values.issubset(allowed):
+            return _NO_DEFAULT
+        return values
+
+    if is_array:
+        if prop_type not in {"BOOLEAN", "INT", "FLOAT"}:
+            return _NO_DEFAULT
+        value = getattr(prop, "default_array", None)
+        if value is None:
+            value = getattr(prop, "default", None)
+        if value is None:
+            return _NO_DEFAULT
+        try:
+            values = tuple(value)
+        except TypeError:
+            return _NO_DEFAULT
+        expected_length = int(getattr(prop, "array_length", 0) or 0)
+        if expected_length and len(values) != expected_length:
+            return _NO_DEFAULT
+        try:
+            if prop_type == "BOOLEAN":
+                return tuple(bool(item) for item in values)
+            if prop_type == "INT":
+                if any(isinstance(item, bool) for item in values):
+                    return _NO_DEFAULT
+                return tuple(int(item) for item in values)
+            return tuple(float(item) for item in values)
+        except (TypeError, ValueError, OverflowError):
+            return _NO_DEFAULT
+
+    if prop_type not in {"BOOLEAN", "INT", "FLOAT", "STRING", "ENUM"}:
+        return _NO_DEFAULT
+
+    value = getattr(prop, "default", None)
+    if value is None:
+        return _NO_DEFAULT
+    try:
+        if prop_type == "BOOLEAN":
+            return bool(value)
+        if prop_type == "INT":
+            if isinstance(value, bool):
+                return _NO_DEFAULT
+            return int(value)
+        if prop_type == "FLOAT":
+            number = float(value)
+            return number if math.isfinite(number) else _NO_DEFAULT
+        if prop_type == "STRING":
+            return str(value)
+        if prop_type == "ENUM":
+            enum_value = str(value)
+            allowed = _static_enum_identifiers(prop)
+            if allowed is not None and enum_value not in allowed:
+                return _NO_DEFAULT
+            return enum_value
+    except (TypeError, ValueError, OverflowError):
+        return _NO_DEFAULT
+    return _NO_DEFAULT
 
 
 def _validate_scalar(
@@ -243,9 +329,20 @@ def validate_operator_preset(
     execution_properties: dict[str, Any] = {}
     for identifier, prop in rna_properties.items():
         if identifier not in properties:
-            # Hidden/read-only fields are intentionally excluded from the setup
-            # editor and are normally managed internally by Blender. Visible
-            # required fields must be supplied by an AllPie preset.
+            # Presets intentionally omit values equal to the current RNA
+            # defaults. Do not leave those properties absent from bpy.ops,
+            # because Blender can retain last-used values for operator buttons
+            # and leak them into a later invocation of the same operator.
+            # Reconstruct the complete default state at execution time while
+            # keeping the persistent JSON representation sparse.
+            if not bool(getattr(prop, "is_readonly", False)):
+                default_value = _rna_default_for_execution(prop)
+                if default_value is not _NO_DEFAULT:
+                    execution_properties[identifier] = default_value
+
+            # Hidden fields are often intentionally omitted by the UI, but
+            # writable hidden properties still need their defaults above.
+            # Visible required fields must be supplied by an AllPie preset.
             if not bool(getattr(prop, "is_hidden", False)) and not bool(getattr(prop, "is_readonly", False)):
                 required = bool(getattr(prop, "is_required", False))
                 if operator_id in _REQUIRED_NAME_OPERATORS and identifier == "name":

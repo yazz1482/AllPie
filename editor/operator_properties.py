@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from typing import Any, Iterable, Mapping
 
-OPERATOR_PROPERTIES_API_VERSION = 5
+OPERATOR_PROPERTIES_API_VERSION = 6
 
 _BRUSH_ASSET_OPERATOR_ID = "brush.asset_activate"
 _BRUSH_ASSET_REFERENCE_PROPERTIES = frozenset({
@@ -125,19 +125,22 @@ def build_property_specs(operator_id: str, rna_properties: Iterable[Any]) -> dic
             continue
 
         options = set(_get(prop, "options", ()) or ())
-        # Blender deliberately marks the three asset-reference properties of
-        # brush.asset_activate as HIDDEN | SKIP_SAVE. They are nevertheless
-        # essential to a reusable brush preset. Keep them in AllPie's internal
-        # dynamic PropertyGroup so captured asset references are recognized,
-        # validated, and retained, but mark them as UI-hidden below. Other
-        # hidden fields (notably use_toggle) remain excluded.
+        # Hidden operator properties can still carry essential button-specific
+        # arguments. For example, third-party UI buttons may all call one
+        # operator while setting a hidden enum to select the actual operation
+        # (uv.mio3_align.type is one such case). Keep supported hidden scalar
+        # properties in the internal schema so right-click capture can preserve
+        # their values, but mark them UI-hidden so users do not see low-level
+        # implementation details in the setup dialog.
+        #
+        # brush.asset_activate has three hidden asset-reference properties that
+        # are also essential to a reusable brush preset. Unsupported hidden
+        # fields remain excluded to avoid exposing irrelevant internal RNA data.
         is_brush_asset_reference = (
             operator_id == _BRUSH_ASSET_OPERATOR_ID
             and identifier in _BRUSH_ASSET_REFERENCE_PROPERTIES
         )
         is_hidden = bool(_get(prop, "is_hidden", False)) or "HIDDEN" in options
-        if is_hidden and not is_brush_asset_reference:
-            continue
 
         prop_type = str(_get(prop, "type", "") or "").upper()
         is_array = bool(_get(prop, "is_array", False))
@@ -164,6 +167,8 @@ def build_property_specs(operator_id: str, rna_properties: Iterable[Any]) -> dic
             required = True
 
         if not supported:
+            if is_hidden and not is_brush_asset_reference:
+                continue
             unsupported.append({
                 "identifier": identifier,
                 "name": str(_get(prop, "name", identifier) or identifier),
@@ -183,7 +188,7 @@ def build_property_specs(operator_id: str, rna_properties: Iterable[Any]) -> dic
         spec = {
             "identifier": identifier,
             "name": str(_get(prop, "name", identifier) or identifier),
-            "ui_hidden": bool(is_brush_asset_reference),
+            "ui_hidden": bool(is_hidden or is_brush_asset_reference),
             "description": str(_get(prop, "description", "") or ""),
             "type": prop_type,
             "is_array": is_array,

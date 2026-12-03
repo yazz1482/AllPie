@@ -61,7 +61,7 @@ def _refresh_configuration_modules():
         importlib.reload(ConfigSaver)
         importlib.reload(ConfigRuntime)
 
-    if getattr(OperatorValidation, "OPERATOR_VALIDATION_API_VERSION", 0) < 3:
+    if getattr(OperatorValidation, "OPERATOR_VALIDATION_API_VERSION", 0) < 4:
         importlib.reload(OperatorValidation)
     if getattr(menu_data, "ACTION_CONTEXT_CATALOG_API_VERSION", 0) < 19:
         importlib.reload(menu_data)
@@ -69,7 +69,7 @@ def _refresh_configuration_modules():
         importlib.reload(menu_exchange)
     if getattr(menu_editor, "MENU_EDITOR_API_VERSION", 0) < 39:
         importlib.reload(menu_editor)
-    operator_properties_outdated = getattr(operator_properties, "OPERATOR_PROPERTIES_API_VERSION", 0) < 5
+    operator_properties_outdated = getattr(operator_properties, "OPERATOR_PROPERTIES_API_VERSION", 0) < 6
     operator_data_outdated = getattr(operator_data, "OPERATOR_DATA_API_VERSION", 0) < 23
     operator_setup_outdated = getattr(operator_setup, "OPERATOR_SETUP_API_VERSION", 0) < 26
     operator_editor_outdated = getattr(operator_editor, "OPERATOR_EDITOR_API_VERSION", 0) < 45
