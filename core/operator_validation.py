@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
-OPERATOR_VALIDATION_API_VERSION = 5
+OPERATOR_VALIDATION_API_VERSION = 6
 
 _OPERATOR_ID_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _OPERATOR_RNA_CACHE: dict[str, tuple[Any, Any]] = {}
@@ -126,92 +126,6 @@ def _issue(result: OperatorValidationResult, severity: str, path: str, message: 
     (result.errors if severity == "error" else result.warnings).append(issue)
 
 
-_NO_DEFAULT = object()
-
-
-def _rna_default_for_execution(prop: Any) -> Any:
-    """Return an operator property's RNA default in bpy.ops-compatible form.
-
-    AllPie stores presets sparsely by omitting values equal to RNA defaults.
-    Blender may retain previous values for operator buttons, however, so an
-    omitted property must be explicitly reset when the action is executed.
-    Only scalar and numeric-array types supported by the preset model are
-    materialized here; pointers, collections and unknown types are left alone.
-    """
-    prop_type = str(getattr(prop, "type", "") or "").upper()
-    is_array = bool(getattr(prop, "is_array", False))
-    enum_flag = prop_type == "ENUM" and bool(getattr(prop, "is_enum_flag", False))
-
-    if enum_flag:
-        value = getattr(prop, "default_flag", None)
-        if value is None:
-            value = getattr(prop, "default", None)
-        if value is None:
-            return _NO_DEFAULT
-        try:
-            values = {str(value)} if isinstance(value, str) else {str(item) for item in value}
-        except TypeError:
-            return _NO_DEFAULT
-        allowed = _static_enum_identifiers(prop)
-        if allowed is not None and not values.issubset(allowed):
-            return _NO_DEFAULT
-        return values
-
-    if is_array:
-        if prop_type not in {"BOOLEAN", "INT", "FLOAT"}:
-            return _NO_DEFAULT
-        value = getattr(prop, "default_array", None)
-        if value is None:
-            value = getattr(prop, "default", None)
-        if value is None:
-            return _NO_DEFAULT
-        try:
-            values = tuple(value)
-        except TypeError:
-            return _NO_DEFAULT
-        expected_length = int(getattr(prop, "array_length", 0) or 0)
-        if expected_length and len(values) != expected_length:
-            return _NO_DEFAULT
-        try:
-            if prop_type == "BOOLEAN":
-                return tuple(bool(item) for item in values)
-            if prop_type == "INT":
-                if any(isinstance(item, bool) for item in values):
-                    return _NO_DEFAULT
-                return tuple(int(item) for item in values)
-            return tuple(float(item) for item in values)
-        except (TypeError, ValueError, OverflowError):
-            return _NO_DEFAULT
-
-    if prop_type not in {"BOOLEAN", "INT", "FLOAT", "STRING", "ENUM"}:
-        return _NO_DEFAULT
-
-    value = getattr(prop, "default", None)
-    if value is None:
-        return _NO_DEFAULT
-    try:
-        if prop_type == "BOOLEAN":
-            return bool(value)
-        if prop_type == "INT":
-            if isinstance(value, bool):
-                return _NO_DEFAULT
-            return int(value)
-        if prop_type == "FLOAT":
-            number = float(value)
-            return number if math.isfinite(number) else _NO_DEFAULT
-        if prop_type == "STRING":
-            return str(value)
-        if prop_type == "ENUM":
-            enum_value = str(value)
-            allowed = _static_enum_identifiers(prop)
-            if allowed is not None and enum_value not in allowed:
-                return _NO_DEFAULT
-            return enum_value
-    except (TypeError, ValueError, OverflowError):
-        return _NO_DEFAULT
-    return _NO_DEFAULT
-
-
 def _validate_scalar(
     result: OperatorValidationResult,
     operator_id: str,
@@ -290,6 +204,79 @@ def _validate_scalar(
             _issue(result, "error", path, f"text exceeds Blender's maximum length of {max_length}")
 
 
+def clear_omitted_operator_last_properties(
+    operator_id: str,
+    operator: Any,
+    explicit_properties: Mapping[str, Any],
+    *,
+    context=None,
+    bpy_module=None,
+) -> list[str]:
+    """Clear Blender's remembered values for properties omitted by a preset.
+
+    Blender normally restores the last-used values of an operator when a new
+    instance is created. That is useful for interactive redo workflows, but it
+    can make a sparse AllPie preset inherit settings from an unrelated earlier
+    invocation. Passing every RNA default as a keyword is not a safe fix:
+    operators may use ``is_property_set()`` to detect omitted values and
+    derive placement or other settings from the current context.
+
+    Instead, unset only the remembered values that this preset does not
+    explicitly provide. The subsequent ``bpy.ops`` call receives only the
+    preset's explicit properties, so Blender retains its normal default and
+    context-inference behavior.
+
+    Returns diagnostic messages for properties that could not be unset.
+    """
+    bpy = _bpy_module(bpy_module)
+    if bpy is None:
+        return [f"{operator_id}: Blender is unavailable; last operator properties were not reset"]
+
+    window_manager = getattr(context, "window_manager", None) if context is not None else None
+    if window_manager is None:
+        try:
+            window_manager = bpy.context.window_manager
+        except Exception:
+            window_manager = None
+    if window_manager is None:
+        return [f"{operator_id}: no WindowManager is available to reset last operator properties"]
+
+    try:
+        last_properties = window_manager.operator_properties_last(operator_id)
+    except Exception as error:
+        return [f"{operator_id}: could not access Blender's last operator properties: {error}"]
+
+    try:
+        rna = operator.get_rna_type()
+        rna_properties = list(getattr(rna, "properties", ()))
+    except Exception as error:
+        return [f"{operator_id}: could not inspect operator RNA while resetting last properties: {error}"]
+
+    messages: list[str] = []
+    explicit_names = set(explicit_properties)
+    for prop in rna_properties:
+        identifier = str(getattr(prop, "identifier", "") or "")
+        if not identifier or identifier == "rna_type" or identifier in explicit_names:
+            continue
+        if bool(getattr(prop, "is_readonly", False)):
+            continue
+        try:
+            # Blender marks values restored from an earlier execution as
+            # ghosts. They still participate in operator initialization, so
+            # query with ghost=False rather than the default ghost-aware mode.
+            # If the wrapper does not expose that signature for some reason,
+            # fall back to clearing the property rather than risk retaining it.
+            try:
+                is_set = bool(last_properties.is_property_set(identifier, ghost=False))
+            except Exception:
+                is_set = True
+            if is_set:
+                last_properties.property_unset(identifier)
+        except Exception as error:
+            messages.append(f"{operator_id}.{identifier}: could not clear remembered value: {error}")
+    return messages
+
+
 def validate_operator_preset(
     operator_id: str,
     properties: Any,
@@ -349,25 +336,14 @@ def validate_operator_preset(
     execution_properties: dict[str, Any] = {}
     for identifier, prop in rna_properties.items():
         if identifier not in properties:
-            # Presets intentionally omit values equal to the current RNA
-            # defaults. Do not leave those properties absent from bpy.ops,
-            # because Blender can retain last-used values for operator buttons
-            # and leak them into a later invocation of the same operator.
-            # Reconstruct the complete default state at execution time while
-            # keeping the persistent JSON representation sparse.
-            if not bool(getattr(prop, "is_readonly", False)):
-                default_value = _rna_default_for_execution(prop)
-                if (
-                    default_value is not _NO_DEFAULT
-                    and not _is_context_inferred_space_type(
-                        operator_id, identifier, default_value
-                    )
-                ):
-                    execution_properties[identifier] = default_value
-
-            # Hidden fields are often intentionally omitted by the UI, but
-            # writable hidden properties still need their defaults above.
-            # Visible required fields must be supplied by an AllPie preset.
+            # Keep omitted properties genuinely unset. Blender operators can
+            # use is_property_set() to distinguish caller-supplied values from
+            # defaults and context-derived values (for example, mesh primitive
+            # placement and transform initialization). AllPie's executor
+            # clears stale WindowManager last-properties for omitted fields
+            # immediately before the call instead of passing RNA defaults.
+            # Hidden fields are often intentionally omitted by the UI, while
+            # visible required fields must be supplied by an AllPie preset.
             if not bool(getattr(prop, "is_hidden", False)) and not bool(getattr(prop, "is_readonly", False)):
                 required = bool(getattr(prop, "is_required", False))
                 if operator_id in _REQUIRED_NAME_OPERATORS and identifier == "name":

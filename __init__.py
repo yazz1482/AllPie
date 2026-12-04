@@ -61,7 +61,7 @@ def _refresh_configuration_modules():
         importlib.reload(ConfigSaver)
         importlib.reload(ConfigRuntime)
 
-    if getattr(OperatorValidation, "OPERATOR_VALIDATION_API_VERSION", 0) < 5:
+    if getattr(OperatorValidation, "OPERATOR_VALIDATION_API_VERSION", 0) < 6:
         importlib.reload(OperatorValidation)
     if getattr(menu_data, "ACTION_CONTEXT_CATALOG_API_VERSION", 0) < 19:
         importlib.reload(menu_data)

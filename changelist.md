@@ -1,5 +1,13 @@
 # AllPie Changelist
 
+## 1.6.40 — Isolated Operator Property State
+
+- Replace blanket RNA-default argument reconstruction with per-call cleanup of Blender's remembered operator properties.
+- Before an AllPie action runs, clear remembered values for writable operator properties omitted by that preset; pass only explicitly configured values to `bpy.ops`.
+- Preserve Blender's native `is_property_set()` semantics so operators can derive context-sensitive placement, alignment, transforms and other defaults when a property is not explicitly supplied.
+- Prevent unrelated last-used settings from leaking into sparse AllPie presets without materializing defaults as explicit arguments.
+- Preserve explicitly captured hidden properties, including MIO3 UV's hidden alignment enum, and preserve implicit current-editor behavior for Blender tool-selection operators whose `space_type` is `EMPTY`.
+
 ## 1.6.39 — Context-Aware Blender Tool Activation
 
 - Preserve Blender's implicit current-editor behavior for `wm.tool_set_by_id`, `wm.tool_set_by_index` and `wm.tool_set_by_brush_type` when their `space_type` is `EMPTY`.

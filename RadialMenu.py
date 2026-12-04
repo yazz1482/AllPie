@@ -8,7 +8,10 @@ from gpu_extras.batch import batch_for_shader
 from bpy.props import StringProperty
 from . import Preferences
 from .core import runtime as ConfigRuntime
-from .core.operator_validation import validate_operator_preset
+from .core.operator_validation import (
+    clear_omitted_operator_last_properties,
+    validate_operator_preset,
+)
 from .core.schema import keymap_registration_spec
 
 # Compatibility views are compiled once from the JSON-backed runtime cache.
@@ -371,6 +374,15 @@ def _execute_slot_in_context(index, menu, report=None, context=None):
             print(f"[AllPie Warning] {issue}")
 
         call_properties = check.execution_properties
+        reset_issues = clear_omitted_operator_last_properties(
+            operator_id,
+            check.operator,
+            call_properties,
+            context=context,
+        )
+        for issue in reset_issues:
+            print(f"[AllPie Warning] Could not isolate operator defaults: {issue}")
+
         if invoke:
             result = check.operator("INVOKE_DEFAULT", True, **call_properties)
         else:
