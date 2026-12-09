@@ -1,4 +1,7 @@
 # AllPie Changelist
+## 1.6.41 — Fixed Shading Operator 
+
+- Fixed Shading operator consistency.
 
 ## 1.6.40 — Isolated Operator Property State
 

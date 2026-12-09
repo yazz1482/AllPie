@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "allpie"
-version = "1.6.40"
+version = "1.6.41"
 name = "AllPie"
 tagline = "Pie Menus Everywhere"
 maintainer = "YAZZ"
