@@ -132,6 +132,7 @@ class AllPie_OT_Shading(Operator):
     SetShading: EnumProperty(
         name="SetShading",
         items=[
+            ("NONE", "Unchanged", "Leave the current shading type unchanged"),
             ("SOLID", "SOLID", ""),
             ("WIREFRAME", "WIREFRAME", ""),
             ("RENDERED", "RENDERED", ""),
@@ -140,22 +141,25 @@ class AllPie_OT_Shading(Operator):
             ("MATCAP", "MATCAP", ""),
             ("FLAT", "FLAT", ""),
         ],
+        default="NONE",
     )
 
     SetLighting: EnumProperty(
         name="SetLighting",
         items=[
+            ("NONE", "Unchanged", "Leave the current lighting unchanged"),
             ("STUDIO", "STUDIO", ""),
             ("MATCAP", "MATCAP", ""),
             ("FLAT", "FLAT", ""),
         ],
+        default="NONE",
     )
 
     def execute(self, context):
         shading = context.space_data.shading
-        if self.is_property_set("SetShading"):
+        if self.SetShading != "NONE":
             shading.type = self.SetShading
-        if self.is_property_set("SetLighting"):
+        if self.SetLighting != "NONE":
             shading.light = self.SetLighting
 
         return {"FINISHED"}
