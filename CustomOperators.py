@@ -152,9 +152,11 @@ class AllPie_OT_Shading(Operator):
     )
 
     def execute(self, context):
-
-        bpy.context.space_data.shading.type = self.SetShading
-        bpy.context.space_data.shading.light = self.SetLighting
+        shading = context.space_data.shading
+        if self.is_property_set("SetShading"):
+            shading.type = self.SetShading
+        if self.is_property_set("SetLighting"):
+            shading.light = self.SetLighting
 
         return {"FINISHED"}
 
